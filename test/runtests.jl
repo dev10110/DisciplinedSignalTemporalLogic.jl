@@ -64,7 +64,6 @@ shown(n) = join(DisciplinedSTL.treelines(n), '\n')   # the tree, without curvatu
 
 @testset "DisciplinedSTL" begin
     for f in [
-        "time",
         "signals",
         "formulas",
         "normal_form",

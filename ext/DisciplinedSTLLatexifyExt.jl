@@ -1,11 +1,11 @@
 module DisciplinedSTLLatexifyExt
 
 using DisciplinedSTL:
-    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between, fmt
+    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between
 import Latexify
 
 esc(s) = replace(string(s), "_" => "\\_")
-win(I::Between) = "_{[$(fmt(I.a)),$(fmt(I.b))]}"
+win(I::Between) = "_{[$(I.a),$(I.b)]}"
 function op(φ)   # an operand: compound formulas are wrapped in parentheses
     φ isa Union{And,Or,Implies,Until} || return tex(φ)
     "\\left( $(tex(φ)) \\right)"

@@ -1,3 +1,13 @@
+"""A window from `a` to `b` after now, with `0 ≤ a ≤ b`. The numbers are kept as written."""
+struct Between
+    a::Real
+    b::Real
+    function Between(a, b)
+        0 <= a <= b || throw(ArgumentError("Between needs 0 ≤ a ≤ b, got [$a, $b]"))
+        new(a, b)
+    end
+end
+
 abstract type Formula end
 
 """`Holds(μ, signals...)`: μ(signals...) ≥ 0, for a plain Julia function μ."""

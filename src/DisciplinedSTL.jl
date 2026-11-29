@@ -11,7 +11,6 @@ using AbstractTrees: PreOrderDFS, print_tree
 export Between, Signal, Holds, Always, Eventually, Until, ∧, ∨, ¬, →
 export normal_form, robustness
 
-include("time.jl")
 include("signals.jl")
 include("formulas.jl")
 include("normal_form.jl")

@@ -44,7 +44,7 @@ Three short passes, each a pure function.
 
 1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `EveryTime` and `SomeTime`, and `Until` becomes a `SomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, EveryTime ↔ SomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
 2. **Simplify:** distribute and fold, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
-3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over its check times) or max (`AnyOf`, `SomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the check grid, the breakpoints of the signals.
+3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over the times in its span) or max (`AnyOf`, `SomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the signals' sample times in their window.
 
 The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r guarantees satisfaction with margin r), alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
 
@@ -127,14 +127,14 @@ Because predicates are plain functions and formulas are plain values, users buil
 
 Version 1 supports one representation, piecewise-linear signals, because it gives exact continuous-time guarantees for free.
 
-The argument: on each segment x(t) is affine in t, so a concave μ(x(t)) is concave in t, and a concave function on an interval attains its minimum at an endpoint. The min of μ over the breakpoints is therefore its min over every instant, so concave robustness is the exact continuous-time robustness of the interpolated signal, not a bound.
+The argument: on each segment x(t) is affine in t, so a concave μ(x(t)) is concave in t, and a concave function on an interval attains its minimum at an endpoint. The min of μ over the sample times (and the window's ends) is therefore its min over every instant, so concave robustness is the exact continuous-time robustness of the interpolated signal, not a bound.
 
 Two rules keep this exact:
 
-- Window endpoints need not be breakpoints: they are added to the check times and the signals are interpolated there, which keeps every piece between check times affine.
+- Window endpoints need not be sample times: they are added to the times checked and the signals are interpolated there, which keeps every piece between checked times affine.
 - The guarantee covers the interpolated signal. Whether that matches the physical system depends on how the user writes the dynamics, which is outside the library.
 
-A `Signal` is a function of time into ℝ or ℝᵖ: breakpoint times plus values (a vector for a scalar signal, a p × K matrix otherwise), where the values are any Convex.jl expression (a variable, or an affine expression of inputs) or plain numbers for recorded data. Each signal has its own p and its own grid. A predicate applied to several signals is checked at the union of their breakpoints; every signal is affine on each piece of the merged grid, so exactness carries over. A second representation later (Bézier splines, for smoothness) would be another type with its own value at a time and its own check times for an atom over a window.
+A `Signal` is a function of time into ℝ or ℝᵖ: its samples, values at given sample times (a vector for a scalar signal, a p × K matrix otherwise), where the values are any Convex.jl expression (a variable, or an affine expression of inputs) or plain numbers for recorded data. Each signal has its own p and its own grid. A predicate applied to several signals is checked at the union of their sample times; every signal is affine on each piece of the merged grid, so exactness carries over. A second representation later (Bézier splines, for smoothness) would be another type with its own value at a time and its own times to check for an atom over a window.
 
 ## Implementation spec for version 1
 
@@ -162,7 +162,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 | Interval semantics | Closed everywhere. φ U\[a,b\] ψ means: for some τ in \[a, b\], ψ holds at τ and φ holds on all of \[0, τ\], endpoints included. |
 | Allowed windows | `Between(a, b)` requires 0 ≤ a ≤ b (bounded, future-time STL). This also guarantees every span the rules create is non-empty. |
 | Evaluation time of the root | t = 0. Every time a spec needs must lie inside each relevant signal's \[first(times), last(times)\], otherwise `ArgumentError`. |
-| Window endpoints off the grid | Allowed. Endpoints are added to the check times and signals are interpolated there; this keeps checks exact. |
+| Window endpoints off the grid | Allowed. Endpoints are added to the times checked and signals are interpolated there; this keeps checks exact. |
 | Signal names | `Signal(times, values; name = :x)`. Names are used only for printing and LaTeX. |
 | Predicate names | `nameof(μ)`, so predicates should be named functions (a lambda prints with its generated name); a negated predicate prints as ¬name. |
 | Julia version | 1.9 or later, for package extensions. |
@@ -175,23 +175,6 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 Times in the normal form are written as an anchor plus an offset. Each `SomeTime` or `EveryTime` introduces a time variable τₖ, and its anchor is that k (its depth, counting from the root); an `Instant(k, offset)` means "offset after τₖ", and anchor 0 means absolute time. This is how relative time survives inside binders: in G\[0,2\] F\[0,1\] μ, the inner window is \[τ₁, τ₁ + 1\], written before τ₁ has a value.
 
 ```julia
-# time.jl
-struct Between
-    a::Float64
-    b::Float64
-    Between(a, b) = 0 <= a <= b ? new(a, b) : throw(ArgumentError("Between needs 0 ≤ a ≤ b, got [$a, $b]"))
-end
-
-struct Instant
-    anchor::Int        # 0 = absolute time, k = the variable τₖ of the k-th enclosing binder
-    offset::Float64
-end
-struct Span; lo::Instant; hi::Instant; end
-
-shift(i::Instant, d::Real) = Instant(i.anchor, i.offset + d)
-window(now::Instant, I::Between) = Span(shift(now, I.a), shift(now, I.b))
-checktimes(span, env, grid)   # endpoints of span (env[k] is τₖ's value) plus grid points between them
-
 # signals.jl
 struct Signal{E}
     name::Symbol
@@ -202,6 +185,11 @@ Signal(times, values; name::Symbol = :x)   # validates the count of values
 (s::Signal)(t::Real)                       # linear interpolation: a scalar or a p-vector; ArgumentError outside the time range
 
 # formulas.jl
+struct Between                 # numbers kept as written, so they print as written (4, not 4.0)
+    a::Real
+    b::Real
+    Between(a, b) = 0 <= a <= b ? new(a, b) : throw(ArgumentError("Between needs 0 ≤ a ≤ b, got [$a, $b]"))
+end
 abstract type Formula end
 struct Holds <: Formula; μ::Function; signals::Vector{Signal}; end
 Holds(μ::Function, signals::Signal...) = Holds(μ, collect(signals))
@@ -215,6 +203,14 @@ struct Until <: Formula; when::Between; lhs::Formula; rhs::Formula; end
 struct Negated <: Function; μ::Function; end              # the predicate −μ; Negated(Negated(μ)) is μ
 
 # normal_form.jl
+struct Instant
+    anchor::Int        # 0 = absolute time, k = the variable τₖ of the k-th enclosing binder
+    offset::Real
+end
+Base.:+(i::Instant, d::Real) = Instant(i.anchor, i.offset + d)
+Base.:(==)(i::Instant, j::Instant)   # by value, so 1 == 1.0
+struct Span; lo::Instant; hi::Instant; end
+
 abstract type Node end
 struct Atom <: Node; holds::Holds; when::Span; end        # under a negation, holds.μ is Negated
 struct AllOf <: Node; children::Vector{Node}; end
@@ -228,6 +224,7 @@ curvature(n::Node)     # the vexity of the node's robustness, by DCP rules for m
 
 # robustness.jl
 robustness(spec)       # Convex.jl expression, or a number on recorded data
+times_in(span, env, grid)   # endpoints of span (env[k] is τₖ's value) plus the sample times between them
 ```
 
 Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `normal_form` and `robustness`; everything else, including `curvature`, is used qualified.
@@ -243,19 +240,19 @@ Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, 
 | `φ ∧ ψ` | `AllOf` of the parts |
 | `φ ∨ ψ` | `AnyOf` of the parts |
 | `φ → ψ` | `AnyOf(negate(build(φ)), build(ψ))` |
-| `Always(I, φ)` or `Eventually(I, φ)` with a = b | build(φ) at `shift(now, a)`: no node |
-| `Always(I, φ)` | `EveryTime(window(now, I), build(φ) at τ)` |
-| `Eventually(I, φ)` | `SomeTime(window(now, I), build(φ) at τ)` |
-| `Until(I, φ, ψ)` | `SomeTime(window(now, I), AllOf(build(ψ) at τ, EveryTime(Span(now, τ), build(φ) at σ)))`; when a = b the `SomeTime` is dropped, τ is `shift(now, a)` and σ takes anchor depth + 1 |
+| `Always(I, φ)` or `Eventually(I, φ)` with a = b | build(φ) at `now + a`: no node |
+| `Always(I, φ)` | `EveryTime(Span(now + a, now + b), build(φ) at τ)` |
+| `Eventually(I, φ)` | `SomeTime(Span(now + a, now + b), build(φ) at τ)` |
+| `Until(I, φ, ψ)` | `SomeTime(Span(now + a, now + b), AllOf(build(ψ) at τ, EveryTime(Span(now, τ), build(φ) at σ)))`; when a = b the `SomeTime` is dropped, τ is `now + a` and σ takes anchor depth + 1 |
 
 `negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `EveryTime` ↔ `SomeTime` (keeping window and anchor), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `EveryTime(W, AnyOf(¬ψ at τ, SomeTime(Span(now, τ), ¬φ at σ)))`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
 
 `simplify` then applies these rules bottom-up, in one pass:
 
 1. **Distribute:** `EveryTime(W, AllOf(cs))` becomes `AllOf(EveryTime(W, c) for c in cs)`.
-2. **Fold:** `EveryTime(W, Atom(h, Span(lo, hi)))` with anchor d becomes `Atom(h, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `shift(W.lo, lo.offset)`, hi′ = `shift(W.hi, hi.offset)`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+2. **Fold:** `EveryTime(W, Atom(h, Span(lo, hi)))` with anchor d becomes `Atom(h, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `W.lo + lo.offset`, hi′ = `W.hi + hi.offset`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
 
-Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so its check times include every breakpoint inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
+Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so the times checked include every sample time inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
 
 Binders that survive keep their anchors, so no renumbering is needed. `Base.show` prints the tree with one node per line (drawn by AbstractTrees.jl) and each node's curvature in a column: binder variables as τ₁, τ₂, …; an `Instant` as its absolute value (anchor 0) or as τₖ + offset; a span as `at t` when lo = hi, otherwise `on [lo, hi]`.
 
@@ -271,7 +268,7 @@ A node's curvature is that of its robustness, by the DCP rules for min and max:
 | Node | Robustness | Curvature |
 | --- | --- | --- |
 | `Atom` at a point | μ(x(t)) | the predicate's |
-| `Atom` over a window | min over its check times | concave if the predicate is constant, affine or concave, else not DCP |
+| `Atom` over a window | min over the times in its span | concave if the predicate is constant, affine or concave, else not DCP |
 | `AllOf`, `EveryTime` | min of the children | concave if every child is constant, affine or concave, else not DCP |
 | `AnyOf`, `SomeTime` | max of the children | convex if every child is constant, affine or convex, else not DCP |
 
@@ -281,7 +278,7 @@ These are Convex.jl's own values and match what it reports for `robustness(spec)
 
 **`robustness(spec)`**
 
-Let T\* be the sorted union of all breakpoints of all signals in the spec. Robustness is computed on the normal form, with an environment mapping anchors to times, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
+Let T\* be the sorted union of all sample times of all signals in the spec. Robustness is computed on the normal form, with an environment mapping anchors to times, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
 
 | Node | Robustness |
 | --- | --- |
@@ -290,7 +287,7 @@ Let T\* be the sorted union of all breakpoints of all signals in the spec. Robus
 | `SomeTime` over W | max over τ ∈ (T\* ∩ W) ∪ {W.lo, W.hi} of the child, with τ bound |
 | `EveryTime` over W | min over the same set |
 
-Concave robustness is exact: between consecutive check times every signal is affine in t, so a concave predicate is smallest at a check time. Otherwise quantified times are restricted to the grid: when minimising a max over a window (falsifying an eventually), this is exact for affine predicates (an affine function of t is largest at a check time) and a lower bound otherwise. Times outside a signal's range raise `ArgumentError`.
+Concave robustness is exact: between consecutive times checked every signal is affine in t, so a concave predicate is smallest at one of them. Otherwise quantified times are restricted to the grid: when minimising a max over a window (falsifying an eventually), this is exact for affine predicates (an affine function of t is largest at one of them) and a lower bound otherwise. Times outside a signal's range raise `ArgumentError`.
 
 There is no separate `evaluate`: the library does not extend Convex.jl's. After a solve, `problem.optval` is the robustness of the solution, and `Convex.evaluate(robustness(spec))` reads it too, except where Convex.jl 0.16 fails on an expression that indexes a one-element value (a predicate such as `p[1]` on a 1 × K signal); written as a scalar signal, with predicates on the scalar, a one-dimensional signal avoids this.
 
@@ -308,7 +305,7 @@ The extension adds `Latexify.latexify(φ::Formula)`, returning a `LaTeXString` o
 | `Eventually(Between(a, b), φ)` | `\Diamond_{[a,b]}\, φ` |
 | `Until(Between(a, b), φ, ψ)` | `φ \,\mathcal{U}_{[a,b]}\, ψ` |
 
-An operand that is a conjunction, disjunction, implication or `Until` is wrapped in `\left( … \right)` whenever it sits under another operator. Numbers print in their shortest form, so 4.0 prints as 4.
+An operand that is a conjunction, disjunction, implication or `Until` is wrapped in `\left( … \right)` whenever it sits under another operator. Numbers print as written, so `Between(0, 4)` prints as \[0,4\].
 
 ### Extension invariants and package layout
 
@@ -324,12 +321,11 @@ These keep later features (discrete-time and Bézier signals, certificates, MILP
 DisciplinedSTL.jl/
   Project.toml                 # deps: Convex, AbstractTrees; weakdeps: Latexify; julia ≥ 1.9
   src/DisciplinedSTL.jl        # module, exports, includes
-  src/time.jl                  # Between, Instant, Span, check times
   src/signals.jl               # Signal, interpolation
-  src/formulas.jl              # formula types, connectives, Negated
-  src/normal_form.jl           # nodes, build, negate, simplify
+  src/formulas.jl              # Between, formula types, connectives, Negated
+  src/normal_form.jl           # Instant, Span, nodes, build, negate, simplify
   src/curvature.jl             # curvature of predicates and nodes
-  src/robustness.jl            # robustness
+  src/robustness.jl            # robustness, times_in
   src/show.jl                  # printing of normal forms
   ext/DisciplinedSTLLatexifyExt.jl
   test/runtests.jl             # one test file per source file; test deps: Test, Clarabel, Latexify, LinearAlgebra
@@ -343,8 +339,8 @@ Specs with a choice under a requirement, such as G\[0,10\] F\[0,2\] μ or obstac
 
 | Back end | Handles (synthesis) | How it uses the normal form | Needs |
 | --- | --- | --- | --- |
-| Enumeration | Choices only at the top, concave below | Solve one problem per branch of the top `AnyOf`/`SomeTime` (times on the check grid), keep the best | `ground` for the top binders |
-| `MILP()` | Choices anywhere, affine atoms (mixed-integer convex with concave atoms) | Ground binders onto the check grid, then give each `AnyOf` binaries: ρ ≤ childᵢ + M(1 − zᵢ), Σzᵢ ≥ 1. Only max nodes need binaries. Stays in Convex.jl | `ground`, signal `bounds` for M, a mixed-integer solver |
+| Enumeration | Choices only at the top, concave below | Solve one problem per branch of the top `AnyOf`/`SomeTime` (times among the sample times), keep the best | `ground` for the top binders |
+| `MILP()` | Choices anywhere, affine atoms (mixed-integer convex with concave atoms) | Ground binders onto the sample times, then give each `AnyOf` binaries: ρ ≤ childᵢ + M(1 − zᵢ), Σzᵢ ≥ 1. Only max nodes need binaries. Stays in Convex.jl | `ground`, signal `bounds` for M, a mixed-integer solver |
 | `DCCP()` | Anything, including non-concave atoms; local only | Iterate: at the current trajectory pick the best branch of every choice, `fix_choices`, linearise convex predicates, solve the concave problem, repeat | `fix_choices`, predicate gradients (ForwardDiff), its own solve loop |
 | `GCS()` | Choices anywhere, affine atoms | Ground binders, turn time-ordered choices into a graph of convex regions, solve the GCS relaxation and round | `ground`, a graph-construction pass, a GCS relaxation in Julia (none exists yet); the largest piece of work |
 

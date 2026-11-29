@@ -1,3 +1,17 @@
+"""A time `offset` after the variable τ of binder `anchor` (anchor 0: absolute time)."""
+struct Instant
+    anchor::Int
+    offset::Real
+end
+Base.:+(i::Instant, d::Real) = Instant(i.anchor, i.offset + d)
+Base.:(==)(i::Instant, j::Instant) = i.anchor == j.anchor && i.offset == j.offset   # 1 == 1.0
+
+"""The times from `lo` to `hi`, both included."""
+struct Span
+    lo::Instant
+    hi::Instant
+end
+
 """A node of the normal form."""
 abstract type Node end
 
@@ -57,24 +71,28 @@ build(φ::Implies, now, depth) =    # φ → ψ is ¬φ ∨ ψ
 # A temporal operator over a single time [a, a] is just a shift to now + a. Otherwise it binds
 # a new time variable τ = Instant(depth + 1, 0) ranging over [now + a, now + b].
 function build(φ::Always, now, depth)
-    φ.when.a == φ.when.b && return build(φ.arg, shift(now, φ.when.a), depth)
+    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
     EveryTime(
         depth + 1,
-        window(now, φ.when),
+        Span(now + φ.when.a, now + φ.when.b),
         build(φ.arg, Instant(depth + 1, 0), depth + 1),
     )
 end
 
 function build(φ::Eventually, now, depth)
-    φ.when.a == φ.when.b && return build(φ.arg, shift(now, φ.when.a), depth)
-    SomeTime(depth + 1, window(now, φ.when), build(φ.arg, Instant(depth + 1, 0), depth + 1))
+    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
+    SomeTime(
+        depth + 1,
+        Span(now + φ.when.a, now + φ.when.b),
+        build(φ.arg, Instant(depth + 1, 0), depth + 1),
+    )
 end
 
 # φ U[a,b] ψ: there is a τ in now + [a, b] at which ψ holds, and φ holds at every σ in [now, τ].
 function build(φ::Until, now, depth)
     single_time = φ.when.a == φ.when.b
     if single_time   # τ is just now + a
-        τ, τ_depth = shift(now, φ.when.a), depth
+        τ, τ_depth = now + φ.when.a, depth
     else             # τ is a new variable ranging over now + [a, b]
         τ, τ_depth = Instant(depth + 1, 0), depth + 1
     end
@@ -82,7 +100,7 @@ function build(φ::Until, now, depth)
     ψ_at_τ = build(φ.rhs, τ, τ_depth)
     φ_until_τ = EveryTime(τ_depth + 1, Span(now, τ), build(φ.lhs, σ, τ_depth + 1))
     both = AllOf([ψ_at_τ, φ_until_τ])
-    single_time ? both : SomeTime(depth + 1, window(now, φ.when), both)
+    single_time ? both : SomeTime(depth + 1, Span(now + φ.when.a, now + φ.when.b), both)
 end
 
 """
@@ -113,8 +131,8 @@ function simplify(n::EveryTime)
         return simplify(AllOf([EveryTime(n.anchor, n.window, c) for c in child.children]))
     elseif child isa Atom
         lo, hi = child.when.lo, child.when.hi
-        lo = lo.anchor == n.anchor ? shift(n.window.lo, lo.offset) : lo
-        hi = hi.anchor == n.anchor ? shift(n.window.hi, hi.offset) : hi
+        lo = lo.anchor == n.anchor ? n.window.lo + lo.offset : lo
+        hi = hi.anchor == n.anchor ? n.window.hi + hi.offset : hi
         return Atom(child.holds, Span(lo, hi))
     end
     EveryTime(n.anchor, n.window, child)

@@ -15,9 +15,9 @@ AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
 
 function Base.show(io::IO, i::Instant)
-    i.anchor == 0 && return print(io, fmt(i.offset))   # absolute time
+    i.anchor == 0 && return print(io, i.offset)   # absolute time
     print(io, "τ", subscript(i.anchor))
-    i.offset == 0 || print(io, " + ", fmt(i.offset))
+    i.offset == 0 || print(io, " + ", i.offset)
 end
 function Base.show(io::IO, s::Span)
     s.lo == s.hi && return print(io, "at ", s.lo)
