@@ -17,7 +17,7 @@ examples(s = x) = [
     (Always(Between(0, 4), H(above1, s)), "Atom above1(x) on [0, 4]", -1, CONCAVE),
     (
         Eventually(Between(1, 3), H(above1, s)),
-        "SomeTime τ₁ on [1, 3]\n└─ Atom above1(x) at τ₁",
+        "AtSomeTime τ₁ on [1, 3]\n└─ Atom above1(x) at τ₁",
         2,
         CONVEX,
     ),
@@ -29,19 +29,19 @@ examples(s = x) = [
     ),
     (
         Always(Between(0, 2), Eventually(Between(0, 1), H(above1, s))),
-        "EveryTime τ₁ on [0, 2]\n└─ SomeTime τ₂ on [τ₁, τ₁ + 1]\n   └─ Atom above1(x) at τ₂",
+        "AtAllTimes τ₁ on [0, 2]\n└─ AtSomeTime τ₂ on [τ₁, τ₁ + 1]\n   └─ Atom above1(x) at τ₂",
         0,
         NOTDCP,
     ),
     (
         ¬Always(Between(0, 4), H(above1, s)),
-        "SomeTime τ₁ on [0, 4]\n└─ Atom ¬above1(x) at τ₁",
+        "AtSomeTime τ₁ on [0, 4]\n└─ Atom ¬above1(x) at τ₁",
         1,
         CONVEX,
     ),
     (
         Until(Between(1, 3), H(nonneg, s), H(above2, s)),
-        "SomeTime τ₁ on [1, 3]\n└─ AllOf\n   ├─ Atom above2(x) at τ₁\n   └─ Atom nonneg(x) on [0, τ₁]",
+        "AtSomeTime τ₁ on [1, 3]\n└─ AllOf\n   ├─ Atom above2(x) at τ₁\n   └─ Atom nonneg(x) on [0, τ₁]",
         0,
         NOTDCP,
     ),

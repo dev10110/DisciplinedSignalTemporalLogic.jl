@@ -8,26 +8,42 @@ AbstractTrees.printnode(io::IO, n::Atom) = print(
     "(",
     join((s.name for s in n.holds.signals), ", "),
     ") ",
-    n.when,
+    n.interval,
 )
-AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
-    print(io, nameof(typeof(n)), " τ", subscript(n.τ), " ", n.window)
+AbstractTrees.printnode(io::IO, n::Union{AtSomeTime,AtAllTimes}) =
+    print(io, nameof(typeof(n)), " ", n.time, " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
 
-function Base.show(io::IO, t::Time)
-    t.τ == 0 && return print(io, t.offset)   # τ₀ + offset is printed as the offset
-    print(io, "τ", subscript(t.τ))
+# Reference times print as τ₁, τ₂, … by depth, numbered once per tree (see `treelines`).
+function Base.show(io::IO, v::ReferenceTime)
+    k = get(io, :numbers, IdDict())[v]
+    print(io, "τ", join(Char(0x2080 + d) for d in reverse(digits(k))))
+end
+function Base.show(io::IO, t::RelativeTime)
+    t.reference === START && return print(io, t.offset)   # τ₀ + offset is printed as the offset
+    print(io, t.reference)
     t.offset == 0 || print(io, " + ", t.offset)
 end
 function Base.show(io::IO, s::Interval)
     s.lo == s.hi && return print(io, "at ", s.lo)
     print(io, "on [", s.lo, ", ", s.hi, "]")
 end
-subscript(k) = join(Char(0x2080 + d) for d in reverse(digits(k)))
 
 """The lines of the tree drawing of `n`, one per node in pre-order."""
-treelines(n::Node) =
-    split(chomp(sprint(io -> print_tree(io, n; maxdepth = typemax(Int)))), '\n')
+function treelines(n::Node)
+    context(io) = IOContext(io, :numbers => numbers(n))
+    split(chomp(sprint(io -> print_tree(context(io), n; maxdepth = typemax(Int)))), '\n')
+end
+
+"""Each reference time's number: its depth, so sibling subtrees reuse τ₁, τ₂, … as loops reuse `i`."""
+function numbers(n::Node, depth = 0, found = IdDict{ReferenceTime,Int}())
+    if n isa Union{AtSomeTime,AtAllTimes}
+        depth += 1
+        found[n.time] = depth
+    end
+    foreach(c -> numbers(c, depth, found), children(n))
+    found
+end
 
 # A normal form prints as its tree with the curvature of each node's robustness in a column,
 # named as in Convex.jl (ConcaveVexity prints as Concave).

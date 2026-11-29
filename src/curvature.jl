@@ -11,24 +11,24 @@ function curvature(h::Holds)
     Convex.vexity(out)
 end
 
-# The curvature of a node's robustness, by Convex.jl's DCP rules: a min (AllOf, EveryTime, an
-# atom over a window) is concave when every part is concave or affine; a max (AnyOf, SomeTime)
+# The curvature of a node's robustness, by Convex.jl's DCP rules: a min (AllOf, AtAllTimes, an
+# atom over a window) is concave when every part is concave or affine; a max (AnyOf, AtSomeTime)
 # is convex when every part is convex or affine. Concave robustness can be maximised (synthesis),
 # convex robustness minimised (falsification).
 const ConcaveOrAffine = Union{Convex.ConstVexity,Convex.AffineVexity,Convex.ConcaveVexity}
 const ConvexOrAffine = Union{Convex.ConstVexity,Convex.AffineVexity,Convex.ConvexVexity}
 function curvature(n::Atom)
-    n.when.lo == n.when.hi && return curvature(n.holds)   # at a point: the predicate's own
+    n.interval.lo == n.interval.hi && return curvature(n.holds)   # at a point: the predicate's own
     curvature(n.holds) isa ConcaveOrAffine || return Convex.NotDcp()
     Convex.ConcaveVexity()
 end
 
-function curvature(n::Union{AllOf,EveryTime})
+function curvature(n::Union{AllOf,AtAllTimes})
     all(c -> curvature(c) isa ConcaveOrAffine, children(n)) || return Convex.NotDcp()
     Convex.ConcaveVexity()
 end
 
-function curvature(n::Union{AnyOf,SomeTime})
+function curvature(n::Union{AnyOf,AtSomeTime})
     all(c -> curvature(c) isa ConvexOrAffine, children(n)) || return Convex.NotDcp()
     Convex.ConvexVexity()
 end

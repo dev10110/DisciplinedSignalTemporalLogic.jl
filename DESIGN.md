@@ -32,19 +32,19 @@ Robustness is nested min and max of predicate values, so its curvature follows C
 
 So a spec that only requires things (`∧`, Always, concave predicates) can be synthesised, and one that only offers alternatives (`∨`, Eventually, convex predicates) can be falsified. A choice under a requirement, as in G\[0,10\] F\[0,2\] μ, is neither: it needs a discrete choice, which later back ends handle (see Back-end roadmap).
 
-Every STL formula has a **normal form**, the library's central abstraction. After negations are pushed down to predicates, five node types cover all of STL: `Atom` (a predicate over a window, possibly zero-width), `AllOf`, `AnyOf`, `SomeTime` (there is a τ in a window) and `EveryTime` (for every t in a window). Nested operators shift intervals, so G\[0,5\] G\[1,2\] μ becomes one atom, μ over \[1, 7\]. `EveryTime` only survives when its body contains a choice, as in G\[0,10\] F\[0,2\] μ.
+Every STL formula has a **normal form**, the library's central abstraction. After negations are pushed down to predicates, five node types cover all of STL: `Atom` (a predicate over a window, possibly zero-width), `AllOf`, `AnyOf`, `AtSomeTime` (there is a τ in a window) and `AtAllTimes` (for every t in a window). Nested operators shift intervals, so G\[0,5\] G\[1,2\] μ becomes one atom, μ over \[1, 7\]. `AtAllTimes` only survives when its body contains a choice, as in G\[0,10\] F\[0,2\] μ.
 
 **Time** has a single type, `Between(a, b)`: a window from a to b, relative to when the enclosing formula is evaluated. Temporal operators take it as their first argument, as in STL's G\[a,b\] φ. There is no separate point type: a single time t is written `Between(t, t)`, the standard STL idiom (F\[t,t\] or G\[t,t\]), and normalisation treats zero-width windows as plain shifts.
 
-Every time is relative to a time variable. Temporal operators quantify over time like nested loops: G\[0,2\] F\[0,1\] μ is "for every τ₁ in \[0, 2\], for some τ₂ in \[τ₁, τ₁ + 1\], μ holds at τ₂". τ₀ is the outermost one, the time the spec is evaluated at (`robustness(spec; at = 0)`), and each `SomeTime` or `EveryTime` introduces the next, τ₁, τ₂, … by depth. Times under it are written relative to it, e.g. τ₁ + 1; times relative to τ₀ print as plain numbers.
+Every time is relative to a reference time. Temporal operators quantify over time like nested loops: G\[0,2\] F\[0,1\] μ is "for every τ₁ in \[0, 2\], for some τ₂ in \[τ₁, τ₁ + 1\], μ holds at τ₂". τ₀ is the outermost one, the time the spec is evaluated at (`robustness(spec; at = 0)`), and each `AtSomeTime` or `AtAllTimes` introduces a new one. Times under it are written relative to it, e.g. τ₁ + 1; in printouts variables are numbered τ₁, τ₂, … by depth, and times relative to τ₀ print as plain numbers.
 
 ## Pipeline
 
 Three short passes, each a pure function.
 
-1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `EveryTime` and `SomeTime`, and `Until` becomes a `SomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, EveryTime ↔ SomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
+1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `AtAllTimes` and `AtSomeTime`, and `Until` becomes a `AtSomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, AtAllTimes ↔ AtSomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
 2. **Simplify:** distribute and fold, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
-3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over the times in its span) or max (`AnyOf`, `SomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the signals' sample times in their window.
+3. **Robustness:** walk the tree, taking the min (`AllOf`, `AtAllTimes`, an atom over the times in its span) or max (`AnyOf`, `AtSomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the signals' sample times in their window.
 
 The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r guarantees satisfaction with margin r), alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
 
@@ -53,7 +53,7 @@ The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r
 The whole public surface is one time type, signals, `Holds` and three temporal operators, the connectives `∧ ∨ ¬ →`, `normal_form`, `robustness`, and a `latexify` recipe.
 
 ```julia
-# What users write. Internal types (Time, Interval, Negated, the five node types) are defined in
+# What users write. Internal types (ReferenceTime, RelativeTime, Interval, Negated, the five node types) are defined in
 # Implementation spec → Data structures.
 
 Between(a, b)                          # a window from a to b after now; 0 ≤ a ≤ b
@@ -104,7 +104,7 @@ julia> spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Eventually(Betwe
 julia> normal_form(spec)
 AllOf                               NotDcp
 ├─ Atom stay_left(pos) on [0, 10]   Concave
-└─ SomeTime τ₁ on [2, 6]            NotDcp
+└─ AtSomeTime τ₁ on [2, 6]            NotDcp
    └─ Atom near_goal(pos) at τ₁     Concave
 ```
 
@@ -175,7 +175,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 
 ### Data structures
 
-Times in the normal form are a time variable plus an offset, written `τ(k) + c` for τₖ + c (a `Time`). τ₀ is the time the spec is evaluated at, and each `SomeTime` or `EveryTime` introduces the next τₖ, k being its depth (its field `τ`). This is how relative time survives inside binders: in G\[0,2\] F\[0,1\] μ, the inner window is \[τ(1), τ(1) + 1\], written before τ₁ has a value. Variables are numbered by depth, not named uniquely, so two sibling subtrees can each introduce their own τ₁, like two separate loops each using `i`.
+Times in the normal form are a reference time plus an offset (a `RelativeTime`). A `ReferenceTime` is a unique object: `START` is τ₀, the time the spec is evaluated at, and each `Always`, `Eventually` or `Until` over a window creates a fresh one for the time it quantifies over, stored as the `time` of its `AtSomeTime` or `AtAllTimes` node. Times under it are relative to that object, so in G\[0,2\] F\[0,1\] μ the inner window is \[τ₁, τ₁ + 1\] with τ₁ the outer node's time, written before τ₁ has a value. Because reference times are objects, compared by identity, no numbering is needed: sibling subtrees have different ones, and a pass that moves a subtree has nothing to renumber. Numbers (τ₁, τ₂, … by depth) are only assigned when printing.
 
 ```julia
 # signals.jl
@@ -211,21 +211,23 @@ struct Until <: Formula; when::Between; lhs::Formula; rhs::Formula; end
 struct Negated <: Function; μ::Function; end              # the predicate −μ; Negated(Negated(μ)) is μ
 
 # normal_form.jl
-struct Time
-    τ::Int             # measured from τₖ: τ₀ = when the spec is evaluated, τₖ = the k-th enclosing binder's variable
+mutable struct ReferenceTime end     # a time others are measured from; unique, compared by identity
+const START = ReferenceTime()       # τ₀: when the spec is evaluated
+struct RelativeTime
+    reference::ReferenceTime
     offset::Real
 end
-τ(k::Int) = Time(k, 0)              # the time variable τₖ, so τ(1) + 1 is τ₁ + 1
-Base.:+(t::Time, d::Real) = Time(t.τ, t.offset + d)
-Base.:(==)(t::Time, u::Time)        # by value, so 1 == 1.0
-struct Interval; lo::Time; hi::Time; end
+RelativeTime(reference::ReferenceTime) = RelativeTime(reference, 0)
+Base.:+(t::RelativeTime, d::Real) = RelativeTime(t.reference, t.offset + d)
+Base.:(==)(t::RelativeTime, u::RelativeTime)   # by value, so 1 == 1.0
+struct Interval; lo::RelativeTime; hi::RelativeTime; end
 
 abstract type Node end
-struct Atom <: Node; holds::Holds; when::Interval; end        # under a negation, holds.μ is Negated
+struct Atom <: Node; holds::Holds; interval::Interval; end        # under a negation, holds.μ is Negated
 struct AllOf <: Node; children::Vector{Node}; end
 struct AnyOf <: Node; children::Vector{Node}; end
-struct SomeTime <: Node; τ::Int; window::Interval; child::Node; end    # there is a τ_τ in window
-struct EveryTime <: Node; τ::Int; window::Interval; child::Node; end   # for every τ_τ in window
+struct AtSomeTime <: Node; time::ReferenceTime; window::Interval; child::Node; end    # there is a time in window
+struct AtAllTimes <: Node; time::ReferenceTime; window::Interval; child::Node; end   # for every time in window
 
 # curvature.jl
 curvature(h::Holds)    # Convex.jl's vexity of μ: ConstVexity(), AffineVexity(), ConcaveVexity(), ConvexVexity() or NotDcp()
@@ -233,16 +235,15 @@ curvature(n::Node)     # the vexity of the node's robustness, by DCP rules for m
 
 # robustness.jl
 robustness(spec; at = 0)   # Convex.jl expression, or a number on recorded data; τ₀ = at
-struct Bindings; values::Vector{Float64}; end   # values chosen so far for τ₀, τ₁, …
-(τs::Bindings)(t::Time)    # the number t stands for: τs.values[t.τ + 1] + t.offset
-bind(τs, value)            # entering a binder: one more τ
+const Bindings = Base.ImmutableDict{ReferenceTime,Real}   # values chosen so far for the reference times in scope
+value(t::RelativeTime, τs::Bindings)    # the number t stands for: τs[t.reference] + t.offset
 ```
 
 Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `normal_form` and `robustness`; everything else, including `curvature`, is used qualified.
 
 ### Normalisation rules
 
-`normal_form(spec)` computes `simplify(build(spec, τ(0), 0))`. `build(φ, now, depth)` translates φ evaluated at `now` under `depth` binders; a new binder introduces τ(depth + 1), written τ below, and σ is τ(depth + 2).
+`normal_form(spec)` computes `simplify(build(spec, RelativeTime(START)))`. `build(φ, now)` translates φ evaluated at the time `now`; τ and σ below are fresh reference times, and "at τ" means at `RelativeTime(τ)`.
 
 | Input | Output of `build` |
 | --- | --- |
@@ -252,20 +253,20 @@ Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, 
 | `φ ∨ ψ` | `AnyOf` of the parts |
 | `φ → ψ` | `AnyOf(negate(build(φ)), build(ψ))` |
 | `Always(I, φ)` or `Eventually(I, φ)` with a = b | build(φ) at `now + a`: no node |
-| `Always(I, φ)` | `EveryTime(Interval(now + a, now + b), build(φ) at τ)` |
-| `Eventually(I, φ)` | `SomeTime(Interval(now + a, now + b), build(φ) at τ)` |
-| `Until(I, φ, ψ)` | `SomeTime(Interval(now + a, now + b), AllOf(build(ψ) at τ, EveryTime(Interval(now, τ), build(φ) at σ)))`; when a = b the `SomeTime` is dropped, τ is `now + a` and σ is τ(depth + 1) |
+| `Always(I, φ)` | `AtAllTimes(Interval(now + a, now + b), build(φ) at τ)` |
+| `Eventually(I, φ)` | `AtSomeTime(Interval(now + a, now + b), build(φ) at τ)` |
+| `Until(I, φ, ψ)` | `AtSomeTime(Interval(now + a, now + b), AllOf(build(ψ) at τ, AtAllTimes(Interval(now, τ), build(φ) at σ)))`; when a = b the `AtSomeTime` is dropped and the switch time is `now + a` instead of τ |
 
-`negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `EveryTime` ↔ `SomeTime` (keeping window and variable), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `EveryTime(W, AnyOf(¬ψ at τ, SomeTime(Interval(now, τ), ¬φ at σ)))`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
+`negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `AtAllTimes` ↔ `AtSomeTime` (keeping window and time), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `AtAllTimes(W, AnyOf(¬ψ at τ, AtSomeTime(Interval(now, τ), ¬φ at σ)))`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
 
 `simplify` then applies these rules bottom-up, in one pass:
 
-1. **Distribute:** `EveryTime(W, AllOf(cs))` becomes `AllOf(EveryTime(W, c) for c in cs)`.
-2. **Fold:** `EveryTime(W, Atom(h, Interval(lo, hi)))` introducing τ_d becomes `Atom(h, Interval(lo′, hi′))`. An endpoint relative to τ_d is replaced by the matching end of W plus its offset (lo′ = `W.lo + lo.offset`, hi′ = `W.hi + hi.offset`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+1. **Distribute:** `AtAllTimes(W, AllOf(cs))` becomes `AllOf(AtAllTimes(W, c) for c in cs)`.
+2. **Fold:** `AtAllTimes(W, Atom(h, Interval(lo, hi)))` introducing τ_d becomes `Atom(h, Interval(lo′, hi′))`. An endpoint relative to τ_d is replaced by the matching end of W plus its offset (lo′ = `W.lo + lo.offset`, hi′ = `W.hi + hi.offset`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
 
 Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so the times checked include every sample time inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
 
-Binders that survive keep their variables, so no renumbering is needed. `Base.show` prints the tree with one node per line (drawn by AbstractTrees.jl) and each node's curvature in a column: binder variables as τ₁, τ₂, …; a `Time` as its offset when relative to τ₀, otherwise as τₖ + offset; an interval as `at t` when lo = hi, otherwise `on [lo, hi]`.
+Binders that survive keep their reference times. `Base.show` prints the tree with one node per line (drawn by AbstractTrees.jl) and each node's curvature in a column: reference times as τ₁, τ₂, … by depth (numbered once per printout, so siblings reuse numbers as loops reuse `i`); a `RelativeTime` as its offset when relative to τ₀, otherwise as τₖ + offset; an interval as `at t` when lo = hi, otherwise `on [lo, hi]`.
 
 ### Curvature rules
 
@@ -280,8 +281,8 @@ A node's curvature is that of its robustness, by the DCP rules for min and max:
 | --- | --- | --- |
 | `Atom` at a point | μ(x(t)) | the predicate's |
 | `Atom` over a window | min over the times in its span | concave if the predicate is constant, affine or concave, else not DCP |
-| `AllOf`, `EveryTime` | min of the children | concave if every child is constant, affine or concave, else not DCP |
-| `AnyOf`, `SomeTime` | max of the children | convex if every child is constant, affine or convex, else not DCP |
+| `AllOf`, `AtAllTimes` | min of the children | concave if every child is constant, affine or concave, else not DCP |
+| `AnyOf`, `AtSomeTime` | max of the children | convex if every child is constant, affine or convex, else not DCP |
 
 These are Convex.jl's own values and match what it reports for `robustness(spec)`, so the printed tree (which drops the `Vexity` suffix, e.g. `Concave`) explains Convex.jl's verdict node by node.
 
@@ -289,14 +290,14 @@ These are Convex.jl's own values and match what it reports for `robustness(spec)
 
 **`robustness(spec; at = 0)`**
 
-Robustness is computed on the normal form, with `Bindings` holding the current values of τ₀ = `at`, τ₁, … (as nested loops would), so `τs(t)` is the number a `Time` stands for, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
+Robustness is computed on the normal form, with `Bindings` holding the current value of each reference time in scope (τ₀ = `at`, then one per enclosing binder, as nested loops would), so `value(t, τs)` is the number a `RelativeTime` stands for, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
 
 | Node | Robustness |
 | --- | --- |
 | `Atom` over \[lo, hi\] | min over t in `times(signals, lo, hi)` of the predicate's value μ(s₁(t), …), for its signals |
 | `AllOf` / `AnyOf` | min / max of the children |
-| `SomeTime` over W | max over τ in `times(signals, W.lo, W.hi)`, for all the spec's signals, of the child with τ bound |
-| `EveryTime` over W | min over the same set |
+| `AtSomeTime` over W | max over τ in `times(signals, W.lo, W.hi)`, for all the spec's signals, of the child with τ bound |
+| `AtAllTimes` over W | min over the same set |
 
 `times(signals, lo, hi)` is the sorted union of each signal's `times`. For piecewise-linear signals concave robustness is exact: between consecutive times checked every signal is affine in t, so a concave predicate is smallest at one of them. Otherwise quantified times are restricted to the signals' times: when minimising a max over a window (falsifying an eventually), this is exact for affine predicates (an affine function of t is largest at one of them) and a lower bound otherwise. Times outside a signal's range raise `ArgumentError`.
 
@@ -322,10 +323,10 @@ An operand that is a conjunction, disjunction, implication or `Until` is wrapped
 
 These keep later features (discrete-time and Bézier signals, certificates, MILP) purely additive:
 
-1. **No grids in the tree.** Normal forms hold symbolic `Time`s and `Interval`s only; snapping to samples happens only when robustness is computed.
+1. **No grids in the tree.** Normal forms hold symbolic `RelativeTime`s and `Interval`s only; snapping to samples happens only when robustness is computed.
 2. **Back ends arrive when needed.** Version 1 needs none: robustness is a Convex.jl expression. A back end for specs that need discrete choices (MILP and the rest of the roadmap) will be a second way to turn the normal form into a problem, without changing it.
 3. **Grounding is separate.** Expanding binders onto a time grid, `ground(nf, grid)`, will be its own pass, never part of `normal_form`.
-4. **Choice fixing is a named operation.** `fix_choices(nf, selection)` will return the tree with each `AnyOf` replaced by one chosen child and each `SomeTime` by its child at one chosen time. The name is reserved; it is implemented with the DCCP back end.
+4. **Choice fixing is a named operation.** `fix_choices(nf, selection)` will return the tree with each `AnyOf` replaced by one chosen child and each `AtSomeTime` by its child at one chosen time. The name is reserved; it is implemented with the DCCP back end.
 5. **Signal bounds are a planned field.** `Signal` will gain an optional `bounds` keyword (lower and upper bounds per component) for big-M constraints. Version 1 does not accept it, so no code should assume signals are unbounded or bounded.
 
 ```
@@ -334,7 +335,7 @@ DisciplinedSTL.jl/
   src/DisciplinedSTL.jl        # module, exports, includes
   src/signals.jl               # the Signal interface, PiecewiseLinear, Sampled
   src/formulas.jl              # Between, formula types, connectives, Negated
-  src/normal_form.jl           # Time, Interval, nodes, build, negate, simplify
+  src/normal_form.jl           # ReferenceTime, RelativeTime, Interval, nodes, build, negate, simplify
   src/curvature.jl             # curvature of predicates and nodes
   src/robustness.jl            # robustness
   src/show.jl                  # printing of normal forms
@@ -350,7 +351,7 @@ Specs with a choice under a requirement, such as G\[0,10\] F\[0,2\] μ or obstac
 
 | Back end | Handles (synthesis) | How it uses the normal form | Needs |
 | --- | --- | --- | --- |
-| Enumeration | Choices only at the top, concave below | Solve one problem per branch of the top `AnyOf`/`SomeTime` (times among the sample times), keep the best | `ground` for the top binders |
+| Enumeration | Choices only at the top, concave below | Solve one problem per branch of the top `AnyOf`/`AtSomeTime` (times among the sample times), keep the best | `ground` for the top binders |
 | `MILP()` | Choices anywhere, affine atoms (mixed-integer convex with concave atoms) | Ground binders onto the sample times, then give each `AnyOf` binaries: ρ ≤ childᵢ + M(1 − zᵢ), Σzᵢ ≥ 1. Only max nodes need binaries. Stays in Convex.jl | `ground`, signal `bounds` for M, a mixed-integer solver |
 | `DCCP()` | Anything, including non-concave atoms; local only | Iterate: at the current trajectory pick the best branch of every choice, `fix_choices`, linearise convex predicates, solve the concave problem, repeat | `fix_choices`, predicate gradients (ForwardDiff), its own solve loop |
 | `GCS()` | Choices anywhere, affine atoms | Ground binders, turn time-ordered choices into a graph of convex regions, solve the GCS relaxation and round | `ground`, a graph-construction pass, a GCS relaxation in Julia (none exists yet); the largest piece of work |
@@ -371,11 +372,11 @@ H(μ) = Holds(μ, x)
 | # | Spec | Expected normal form | Robustness | Curvature |
 | --- | --- | --- | --- | --- |
 | 1 | `Always(Between(0, 4), H(above1))` | Atom above1(x) on \[0, 4\] | −1 | concave |
-| 2 | `Eventually(Between(1, 3), H(above1))` | SomeTime τ₁ on \[1, 3\] → Atom above1(x) at τ₁ | 2 | convex |
+| 2 | `Eventually(Between(1, 3), H(above1))` | AtSomeTime τ₁ on \[1, 3\] → Atom above1(x) at τ₁ | 2 | convex |
 | 3 | `Always(Between(0, 2), Always(Between(1, 2), H(above1)))` | Atom above1(x) on \[1, 4\] | −1 | concave |
-| 4 | `Always(Between(0, 2), Eventually(Between(0, 1), H(above1)))` | EveryTime τ₁ on \[0, 2\] → SomeTime τ₂ on \[τ₁, τ₁ + 1\] → Atom above1(x) at τ₂ | 0 | neither |
-| 5 | `¬Always(Between(0, 4), H(above1))` | SomeTime τ₁ on \[0, 4\] → Atom ¬above1(x) at τ₁ | 1 | convex |
-| 6 | `Until(Between(1, 3), H(nonneg), H(above2))` | SomeTime τ₁ on \[1, 3\] → AllOf(Atom above2(x) at τ₁, Atom nonneg(x) on \[0, τ₁\]) | 0 | neither |
+| 4 | `Always(Between(0, 2), Eventually(Between(0, 1), H(above1)))` | AtAllTimes τ₁ on \[0, 2\] → AtSomeTime τ₂ on \[τ₁, τ₁ + 1\] → Atom above1(x) at τ₂ | 0 | neither |
+| 5 | `¬Always(Between(0, 4), H(above1))` | AtSomeTime τ₁ on \[0, 4\] → Atom ¬above1(x) at τ₁ | 1 | convex |
+| 6 | `Until(Between(1, 3), H(nonneg), H(above2))` | AtSomeTime τ₁ on \[1, 3\] → AllOf(Atom above2(x) at τ₁, Atom nonneg(x) on \[0, τ₁\]) | 0 | neither |
 | 7 | `Always(Between(0, 1), H(above1)) ∧ Always(Between(1, 3), H(above1))` | AllOf(Atom above1(x) on \[0, 1\], Atom above1(x) on \[1, 3\]) | −1 | concave |
 | 8 | `H(outside)` | Atom outside(x) at 0 | −1 | convex |
 | 9 | `Always(Between(0.5, 2.5), H(above1))` | Atom above1(x) on \[0.5, 2.5\] | −0.5 | concave |

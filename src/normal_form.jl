@@ -1,30 +1,36 @@
 """
-A time written before its value is known, such as `τ(1) + 1` for τ₁ + 1. τ₀ is the time the spec
-is evaluated at, and τₖ (k ≥ 1) the time chosen by the k-th enclosing `SomeTime` or `EveryTime`,
-so every time is some τₖ plus an offset.
+A time that other times are measured from, unknown until robustness tries values for it, like a
+loop variable: the time a temporal operator quantifies over, or `START`. Each one is a distinct
+object, compared by identity.
 """
-struct Time
-    τ::Int          # which τₖ the time is measured from
+mutable struct ReferenceTime end
+
+"""τ₀: the time the spec is evaluated at, the reference time of the whole spec."""
+const START = ReferenceTime()
+
+"""`reference + offset`: a time written before its reference time has a value."""
+struct RelativeTime
+    reference::ReferenceTime
     offset::Real
 end
-"""The time variable τₖ."""
-τ(k::Int) = Time(k, 0)
-Base.:+(t::Time, d::Real) = Time(t.τ, t.offset + d)
-Base.:(==)(t::Time, u::Time) = t.τ == u.τ && t.offset == u.offset   # 1 == 1.0
+RelativeTime(reference::ReferenceTime) = RelativeTime(reference, 0)
+Base.:+(t::RelativeTime, d::Real) = RelativeTime(t.reference, t.offset + d)
+Base.:(==)(t::RelativeTime, u::RelativeTime) =
+    t.reference === u.reference && t.offset == u.offset   # 1 == 1.0
 
 """The times from `lo` to `hi`, both included."""
 struct Interval
-    lo::Time
-    hi::Time
+    lo::RelativeTime
+    hi::RelativeTime
 end
 
 """A node of the normal form."""
 abstract type Node end
 
-"""The predicate holds at every time in `when`. Under a negation its μ is `Negated`."""
+"""The predicate holds at every time in `interval`. Under a negation its μ is `Negated`."""
 struct Atom <: Node
     holds::Holds
-    when::Interval
+    interval::Interval
 end
 
 """Every child holds (robustness: min of the children)."""
@@ -37,23 +43,23 @@ struct AnyOf <: Node
     children::Vector{Node}
 end
 
-"""There is a time τ_τ in `window` at which `child` holds (this node introduces τ_τ)."""
-struct SomeTime <: Node
-    τ::Int
+"""There is a `time` in `window` at which `child` holds; times in `child` are relative to it."""
+struct AtSomeTime <: Node
+    time::ReferenceTime
     window::Interval
     child::Node
 end
 
-"""For every time τ_τ in `window`, `child` holds (this node introduces τ_τ)."""
-struct EveryTime <: Node
-    τ::Int
+"""For every `time` in `window`, `child` holds; times in `child` are relative to it."""
+struct AtAllTimes <: Node
+    time::ReferenceTime
     window::Interval
     child::Node
 end
 
 children(::Atom) = Node[]
 children(n::Union{AllOf,AnyOf}) = n.children
-children(n::Union{SomeTime,EveryTime}) = Node[n.child]
+children(n::Union{AtSomeTime,AtAllTimes}) = Node[n.child]
 atoms(n::Atom) = [n]
 atoms(n::Node) = mapreduce(atoms, vcat, children(n))
 
@@ -63,84 +69,75 @@ atoms(n::Node) = mapreduce(atoms, vcat, children(n))
 The normalised tree of `spec`, printed with the curvature of each node's robustness. Built in two
 passes: `build` translates each operator into nodes, then `simplify` folds nested windows into single atoms.
 """
-normal_form(spec::Formula) = simplify(build(spec, τ(0), 0))
+normal_form(spec::Formula) = simplify(build(spec, RelativeTime(START)))
 
-# ── build: one node per operator, evaluated at time `now` under `depth` binders ──────────
+# ── build: one node per operator, evaluated at time `now` ────────────────────────────────
 
-build(φ::Holds, now, depth) = Atom(φ, Interval(now, now))
-build(φ::Not, now, depth) = negate(build(φ.arg, now, depth))
-build(φ::And, now, depth) = AllOf([build(ψ, now, depth) for ψ in φ.args])
-build(φ::Or, now, depth) = AnyOf([build(ψ, now, depth) for ψ in φ.args])
-build(φ::Implies, now, depth) =    # φ → ψ is ¬φ ∨ ψ
-    AnyOf([negate(build(φ.lhs, now, depth)), build(φ.rhs, now, depth)])
+build(φ::Holds, now) = Atom(φ, Interval(now, now))
+build(φ::Not, now) = negate(build(φ.arg, now))
+build(φ::And, now) = AllOf([build(ψ, now) for ψ in φ.args])
+build(φ::Or, now) = AnyOf([build(ψ, now) for ψ in φ.args])
+build(φ::Implies, now) = AnyOf([negate(build(φ.lhs, now)), build(φ.rhs, now)])   # ¬φ ∨ ψ
 
-# A temporal operator over a single time [a, a] is just a shift to now + a. Otherwise it binds
-# a new time variable τ(depth + 1) ranging over [now + a, now + b].
-function build(φ::Always, now, depth)
-    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
-    EveryTime(
-        depth + 1,
-        Interval(now + φ.when.a, now + φ.when.b),
-        build(φ.arg, τ(depth + 1), depth + 1),
-    )
+# A temporal operator over a single time [a, a] is just a shift to now + a. Otherwise it
+# introduces a new reference time τ ranging over [now + a, now + b].
+function build(φ::Always, now)
+    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a)
+    τ = ReferenceTime()
+    AtAllTimes(τ, Interval(now + φ.when.a, now + φ.when.b), build(φ.arg, RelativeTime(τ)))
 end
 
-function build(φ::Eventually, now, depth)
-    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
-    SomeTime(
-        depth + 1,
-        Interval(now + φ.when.a, now + φ.when.b),
-        build(φ.arg, τ(depth + 1), depth + 1),
-    )
+function build(φ::Eventually, now)
+    φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a)
+    τ = ReferenceTime()
+    AtSomeTime(τ, Interval(now + φ.when.a, now + φ.when.b), build(φ.arg, RelativeTime(τ)))
 end
 
 # φ U[a,b] ψ: at some switch time in now + [a, b] ψ holds, and φ holds at every time from now
 # up to the switch.
-function build(φ::Until, now, depth)
+function build(φ::Until, now)
     single_time = φ.when.a == φ.when.b
-    if single_time   # the switch time is just now + a
-        switch, switch_depth = now + φ.when.a, depth
-    else             # the switch time is a new variable ranging over now + [a, b]
-        switch, switch_depth = τ(depth + 1), depth + 1
-    end
-    inner = switch_depth + 1   # the variable ranging over [now, switch]
-    ψ_at_switch = build(φ.rhs, switch, switch_depth)
-    φ_until_switch = EveryTime(inner, Interval(now, switch), build(φ.lhs, τ(inner), inner))
+    τ = ReferenceTime()                                   # the switch time, if it ranges over a window
+    switch = single_time ? now + φ.when.a : RelativeTime(τ)
+    σ = ReferenceTime()                                   # ranges over [now, switch]
+    ψ_at_switch = build(φ.rhs, switch)
+    φ_until_switch = AtAllTimes(σ, Interval(now, switch), build(φ.lhs, RelativeTime(σ)))
     both = AllOf([ψ_at_switch, φ_until_switch])
-    single_time ? both : SomeTime(depth + 1, Interval(now + φ.when.a, now + φ.when.b), both)
+    single_time && return both
+    AtSomeTime(τ, Interval(now + φ.when.a, now + φ.when.b), both)
 end
 
 """
 The negation of a built (not yet simplified) tree, by De Morgan: AllOf ↔ AnyOf,
-EveryTime ↔ SomeTime, and each predicate μ turned into −μ.
+AtAllTimes ↔ AtSomeTime, and each predicate μ turned into −μ.
 """
-negate(n::Atom) = Atom(Holds(Negated(n.holds.μ), n.holds.signals), n.when)
+negate(n::Atom) = Atom(Holds(Negated(n.holds.μ), n.holds.signals), n.interval)
 negate(n::AllOf) = AnyOf(negate.(n.children))
 negate(n::AnyOf) = AllOf(negate.(n.children))
-negate(n::EveryTime) = SomeTime(n.τ, n.window, negate(n.child))
-negate(n::SomeTime) = EveryTime(n.τ, n.window, negate(n.child))
+negate(n::AtAllTimes) = AtSomeTime(n.time, n.window, negate(n.child))
+negate(n::AtSomeTime) = AtAllTimes(n.time, n.window, negate(n.child))
 
 # ── simplify: bottom-up, children first ──────────────────────────────────────────────────
 
 simplify(n::Atom) = n
-simplify(n::SomeTime) = SomeTime(n.τ, n.window, simplify(n.child))
+simplify(n::AtSomeTime) = AtSomeTime(n.time, n.window, simplify(n.child))
 
 simplify(n::AllOf) = AllOf(simplify.(n.children))
 simplify(n::AnyOf) = AnyOf(simplify.(n.children))
 
-# EveryTime disappears when it can, which is what makes concave robustness exact:
+# AtAllTimes disappears when it can, which is what makes concave robustness exact:
 # - over an AllOf it distributes: every time, all of the children = all of (every time, each child);
 # - over an Atom it folds away: the atom holds on its span swept across the window, so each
 #   endpoint relative to τ moves to the matching end of the window (G[0,5] G[1,2] μ = μ on [1, 7]).
-function simplify(n::EveryTime)
+function simplify(n::AtAllTimes)
     child = simplify(n.child)
     if child isa AllOf
-        return simplify(AllOf([EveryTime(n.τ, n.window, c) for c in child.children]))
+        return simplify(AllOf([AtAllTimes(n.time, n.window, c) for c in child.children]))
     elseif child isa Atom
-        lo, hi = child.when.lo, child.when.hi
-        lo = lo.τ == n.τ ? n.window.lo + lo.offset : lo
-        hi = hi.τ == n.τ ? n.window.hi + hi.offset : hi
+        lo, hi = child.interval.lo, child.interval.hi
+        lo = lo.reference === n.time ? n.window.lo + lo.offset : lo
+        hi = hi.reference === n.time ? n.window.hi + hi.offset : hi
         return Atom(child.holds, Interval(lo, hi))
     end
-    EveryTime(n.τ, n.window, child)
+    AtAllTimes(n.time, n.window, child)
 end
