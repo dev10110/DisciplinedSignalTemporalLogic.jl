@@ -102,10 +102,10 @@ The normal form is visible from the first line of user code, with the curvature 
 julia> spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Eventually(Between(2, 6), Holds(near_goal, pos));
 
 julia> normal_form(spec)
-AllOf                               neither
-├─ Atom stay_left(pos) on [0, 10]   concave
-└─ SomeTime τ₁ on [2, 6]            neither
-   └─ Atom near_goal(pos) at τ₁     concave
+AllOf                               NotDcp
+├─ Atom stay_left(pos) on [0, 10]   Concave
+└─ SomeTime τ₁ on [2, 6]            NotDcp
+   └─ Atom near_goal(pos) at τ₁     Concave
 ```
 
 Here the eventually is a max over times of a concave predicate, which is neither concave nor convex, so the spec can be neither maximised nor minimised as a single convex problem: reaching the goal at some time is a discrete choice.
@@ -224,8 +224,8 @@ struct SomeTime <: Node; anchor::Int; window::Span; child::Node; end
 struct EveryTime <: Node; anchor::Int; window::Span; child::Node; end
 
 # curvature.jl
-curvature(h::Holds)    # :affine, :concave, :convex or :neither, from Convex.jl's DCP analysis
-curvature(n::Node)     # of the node's robustness, by DCP rules for min and max
+curvature(h::Holds)    # Convex.jl's vexity of μ: ConstVexity(), AffineVexity(), ConcaveVexity(), ConvexVexity() or NotDcp()
+curvature(n::Node)     # the vexity of the node's robustness, by DCP rules for min and max
 
 # robustness.jl
 robustness(spec)       # Convex.jl expression, or a number on recorded data
@@ -267,18 +267,18 @@ Binders that survive keep their anchors, so no renumbering is needed. `Base.show
 A predicate's curvature comes from Convex.jl:
 
 1. Build one placeholder `Convex.Variable(p)` per signal of the `Holds`, p being its dimension, and call μ on them. A negated μ is `Negated(μ)`, so this computes −μ and Convex.jl's analysis swaps concave and convex itself.
-2. A plain number is **affine**. A scalar Convex.jl expression is classified by `Convex.vexity`: constant or affine is **affine**, concave is **concave**, convex is **convex**, not DCP is **neither**. Anything else is an `ArgumentError` (predicates must return a scalar).
+2. A plain number is `ConstVexity()`. A scalar Convex.jl expression has the curvature `Convex.vexity` gives it (`ConstVexity`, `AffineVexity`, `ConcaveVexity`, `ConvexVexity` or `NotDcp`). Anything else is an `ArgumentError` (predicates must return a scalar).
 
 A node's curvature is that of its robustness, by the DCP rules for min and max:
 
 | Node | Robustness | Curvature |
 | --- | --- | --- |
 | `Atom` at a point | μ(x(t)) | the predicate's |
-| `Atom` over a window | min over its check times | concave if the predicate is affine or concave, else neither |
-| `AllOf`, `EveryTime` | min of the children | concave if every child is affine or concave, else neither |
-| `AnyOf`, `SomeTime` | max of the children | convex if every child is affine or convex, else neither |
+| `Atom` over a window | min over its check times | concave if the predicate is constant, affine or concave, else not DCP |
+| `AllOf`, `EveryTime` | min of the children | concave if every child is constant, affine or concave, else not DCP |
+| `AnyOf`, `SomeTime` | max of the children | convex if every child is constant, affine or convex, else not DCP |
 
-These match the curvature Convex.jl reports for `robustness(spec)`, so the printed tree explains Convex.jl's verdict node by node.
+These are Convex.jl's own values and match what it reports for `robustness(spec)`, so the printed tree (which drops the `Vexity` suffix, e.g. `Concave`) explains Convex.jl's verdict node by node.
 
 ### Robustness, evaluate and LaTeX
 

@@ -73,8 +73,11 @@ end
 # φ U[a,b] ψ: there is a τ in now + [a, b] at which ψ holds, and φ holds at every σ in [now, τ].
 function build(φ::Until, now, depth)
     single_time = φ.when.a == φ.when.b
-    τ, τ_depth =
-        single_time ? (shift(now, φ.when.a), depth) : (Instant(depth + 1, 0), depth + 1)
+    if single_time   # τ is just now + a
+        τ, τ_depth = shift(now, φ.when.a), depth
+    else             # τ is a new variable ranging over now + [a, b]
+        τ, τ_depth = Instant(depth + 1, 0), depth + 1
+    end
     σ = Instant(τ_depth + 1, 0)
     ψ_at_τ = build(φ.rhs, τ, τ_depth)
     φ_until_τ = EveryTime(τ_depth + 1, Span(now, τ), build(φ.lhs, σ, τ_depth + 1))

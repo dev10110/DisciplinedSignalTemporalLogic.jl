@@ -6,7 +6,10 @@ import Latexify
 
 esc(s) = replace(string(s), "_" => "\\_")
 win(I::Between) = "_{[$(fmt(I.a)),$(fmt(I.b))]}"
-op(φ) = φ isa Union{And,Or,Implies,Until} ? "\\left( $(tex(φ)) \\right)" : tex(φ)
+function op(φ)   # an operand: compound formulas are wrapped in parentheses
+    φ isa Union{And,Or,Implies,Until} || return tex(φ)
+    "\\left( $(tex(φ)) \\right)"
+end
 
 tex(φ::Holds) =
     "\\mathrm{$(esc(nameof(φ.μ)))}(" * join((esc(s.name) for s in φ.signals), ", ") * ")"

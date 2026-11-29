@@ -23,6 +23,7 @@ function (s::Signal)(t::Real)
         throw(ArgumentError("time $t is outside the range of signal $(s.name)"))
     k = min(searchsortedlast(s.times, t), length(s.times) - 1)
     λ = (t - s.times[k]) / (s.times[k+1] - s.times[k])
-    λ == 0 ? s.values[:, k] :
-    λ == 1 ? s.values[:, k+1] : (1 - λ) * s.values[:, k] + λ * s.values[:, k+1]
+    λ == 0 && return s.values[:, k]   # at a breakpoint, no interpolation
+    λ == 1 && return s.values[:, k+1]
+    (1 - λ) * s.values[:, k] + λ * s.values[:, k+1]
 end
