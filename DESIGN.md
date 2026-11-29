@@ -34,7 +34,7 @@ So a spec that only requires things (`∧`, Always, concave predicates) can be s
 
 Every STL formula has a **normal form**, the library's central abstraction. After negations are pushed down to predicates, five node types cover all of STL: `Atom` (a predicate over a window, possibly zero-width), `AllOf`, `AnyOf`, `SomeTime` (there is a τ in a window) and `EveryTime` (for every t in a window). Nested operators shift intervals, so G\[0,5\] G\[1,2\] μ becomes one atom, μ over \[1, 7\]. `EveryTime` only survives when its body contains a choice, as in G\[0,10\] F\[0,2\] μ.
 
-**Time** has a single type, `Between(a, b)`: a window from a to b, relative to when the enclosing formula is evaluated. Temporal operators take it as their first argument, as in STL's G\[a,b\] φ. There is no separate point type: a single time t is written `Between(t, t)`, the standard STL idiom (F\[t,t\] or G\[t,t\]), and flattening treats zero-width windows as plain shifts.
+**Time** has a single type, `Between(a, b)`: a window from a to b, relative to when the enclosing formula is evaluated. Temporal operators take it as their first argument, as in STL's G\[a,b\] φ. There is no separate point type: a single time t is written `Between(t, t)`, the standard STL idiom (F\[t,t\] or G\[t,t\]), and normalisation treats zero-width windows as plain shifts.
 
 The root formula is evaluated at t = 0. So times at the top level of a formula are absolute, and times inside a temporal operator are relative to it. Each `SomeTime` or `EveryTime` introduces a time variable τ₁, τ₂, … (numbered by depth, its *anchor*), and times under it are written relative to that variable, e.g. τ₁ + 1.
 
@@ -43,7 +43,7 @@ The root formula is evaluated at t = 0. So times at the top level of a formula a
 Three short passes, each a pure function.
 
 1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `EveryTime` and `SomeTime`, and `Until` becomes a `SomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, EveryTime ↔ SomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
-2. **Simplify:** fold and flatten, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
+2. **Simplify:** distribute and fold, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
 3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over its check times) or max (`AnyOf`, `SomeTime`) of the children, with Convex.jl's `minimum` and `maximum`. Binders range over the check grid, the breakpoints of the signals.
 
 The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r guarantees satisfaction with margin r), alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
@@ -149,7 +149,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 | --- | --- |
 | `Between`, `Signal` (piecewise linear, Convex.jl or numeric values) | Discrete-time and Bézier signals |
 | All STL operators, including `∨`, `→`, `Until` | Unbounded windows, past-time operators |
-| `normal_form`, with negation normal form, flattening and folding | Grounding binders into finite `AnyOf`/`AllOf` |
+| `normal_form`, with negation normal form and folding | Grounding binders into finite `AnyOf`/`AllOf` |
 | `robustness(spec)` as a Convex.jl expression, curvature per node | Certificates, MILP, GCS or DCCP back ends |
 | `evaluate(spec)` | A simplify pass beyond the rules below |
 | `latexify` for formulas, via a package extension | LaTeX for normal forms |
@@ -167,7 +167,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 | Signal names | `Signal(times, values; name = :x)`. Names are used only for printing and LaTeX. |
 | Predicate names | `nameof(μ)`, so predicates should be named functions (a lambda prints with its generated name); a negated predicate prints as ¬name. |
 | Julia version | 1.9 or later, for package extensions. |
-| Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains nest as written, `a ∧ b ∧ c` being `(a ∧ b) ∧ c`, so LaTeX shows the grouping; the normal form flattens them. |
+| Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains nest as written, `a ∧ b ∧ c` being `(a ∧ b) ∧ c`, and both LaTeX and the normal form show the grouping. |
 | Predicate requirements | Predicates must also accept plain numeric vectors and return a number (needed by evaluate), and should be written as generic, differentiable Julia code, e.g. using LinearAlgebra's norm, so a later DCCP back end can linearise them with ForwardDiff. Version 1 tests the first requirement; the second is documented. |
 | Non-convex regions | Write obstacle avoidance as a `∨` of affine Holds (one half-space per face), not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. Under a requirement held over time the `∨` form needs a discrete choice, which a MILP back end handles exactly; the single convex predicate cannot be maximised at all and only DCCP could use it. |
 
@@ -254,11 +254,10 @@ Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, 
 
 `simplify` then applies these rules bottom-up, in one pass:
 
-1. **Flatten:** an `AllOf` child of an `AllOf`, or an `AnyOf` child of an `AnyOf`, is spliced into its parent.
-2. **Distribute:** `EveryTime(W, AllOf(cs))` becomes `AllOf(EveryTime(W, c) for c in cs)`.
-3. **Fold:** `EveryTime(W, Atom(h, Span(lo, hi)))` with anchor d becomes `Atom(h, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `shift(W.lo, lo.offset)`, hi′ = `shift(W.hi, hi.offset)`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+1. **Distribute:** `EveryTime(W, AllOf(cs))` becomes `AllOf(EveryTime(W, c) for c in cs)`.
+2. **Fold:** `EveryTime(W, Atom(h, Span(lo, hi)))` with anchor d becomes `Atom(h, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `shift(W.lo, lo.offset)`, hi′ = `shift(W.hi, hi.offset)`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
 
-Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so its check times include every breakpoint inside it. Merging overlapping atoms with the same predicate would only remove duplicate terms, so it is deferred (see Deferred features).
+Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so its check times include every breakpoint inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
 
 Binders that survive keep their anchors, so no renumbering is needed. `Base.show` prints the tree with one node per line (drawn by AbstractTrees.jl) and each node's curvature in a column: binder variables as τ₁, τ₂, …; an `Instant` as its absolute value (anchor 0) or as τₖ + offset; a span as `at t` when lo = hi, otherwise `on [lo, hi]`.
 

@@ -41,7 +41,7 @@ atoms(n::Node) = mapreduce(atoms, vcat, children(n))
     normal_form(spec)
 
 The normalised tree of `spec`, printed with the curvature of each node's robustness. Built in two
-passes: `build` translates each operator into nodes, then `simplify` flattens nested windows.
+passes: `build` translates each operator into nodes, then `simplify` folds nested windows into single atoms.
 """
 normal_form(spec::Formula) = simplify(build(spec, Instant(0, 0), 0))
 
@@ -100,11 +100,8 @@ negate(n::SomeTime) = EveryTime(n.anchor, n.window, negate(n.child))
 simplify(n::Atom) = n
 simplify(n::SomeTime) = SomeTime(n.anchor, n.window, simplify(n.child))
 
-# Children of the same kind are spliced in: AllOf(AllOf(a, b), c) is AllOf(a, b, c).
-function simplify(n::Union{AllOf,AnyOf})
-    same_kind_spliced(c) = c isa typeof(n) ? c.children : [c]
-    typeof(n)(mapreduce(same_kind_spliced ∘ simplify, vcat, n.children))
-end
+simplify(n::AllOf) = AllOf(simplify.(n.children))
+simplify(n::AnyOf) = AnyOf(simplify.(n.children))
 
 # EveryTime disappears when it can, which is what makes concave robustness exact:
 # - over an AllOf it distributes: every time, all of the children = all of (every time, each child);
