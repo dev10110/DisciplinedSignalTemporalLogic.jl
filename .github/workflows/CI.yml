@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - 'lts' # the long-term support release, 1.10 (the oldest [compat] allows)
+          - 'min' # the oldest Julia the [compat] entry allows (1.10.0)
           - '1'   # the latest release
         os:
           - ubuntu-latest
