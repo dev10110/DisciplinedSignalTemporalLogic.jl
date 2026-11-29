@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Example: two-robot patrol · DisciplinedSTL.jl</title><meta name="title" content="Example: two-robot patrol · DisciplinedSTL.jl"/><meta property="og:title" content="Example: two-robot patrol · DisciplinedSTL.jl"/><meta property="twitter:title" content="Example: two-robot patrol · DisciplinedSTL.jl"/><meta name="description" content="Documentation for DisciplinedSTL.jl."/><meta property="og:description" content="Documentation for DisciplinedSTL.jl."/><meta property="twitter:description" content="Documentation for DisciplinedSTL.jl."/><meta property="og:url" content="https://dev10110.github.io/DisciplinedSignalTemporalLogic.jl/patrol/"/><meta property="twitter:url" content="https://dev10110.github.io/DisciplinedSignalTemporalLogic.jl/patrol/"/><link rel="canonical" href="https://dev10110.github.io/DisciplinedSignalTemporalLogic.jl/patrol/"/><script data-outdated-warner src="../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL=".."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../assets/documenter.js"></script><script src="../search_index.js"></script><script src="../siteinfo.js"></script><script src="../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><div class="docs-package-name"><span class="docs-autofit"><a href="../">DisciplinedSTL.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../">Home</a></li><li><a class="tocitem" href="../tutorial/">Tutorial</a></li><li class="is-active"><a class="tocitem" href>Example: two-robot patrol</a><ul class="internal"><li><a class="tocitem" href="#The-specification"><span>The specification</span></a></li><li><a class="tocitem" href="#Solving"><span>Solving</span></a></li><li><a class="tocitem" href="#The-handoff"><span>The handoff</span></a></li></ul></li><li><a class="tocitem" href="../api/">API</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li class="is-active"><a href>Example: two-robot patrol</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Example: two-robot patrol</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/dev10110/DisciplinedSignalTemporalLogic.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/dev10110/DisciplinedSignalTemporalLogic.jl/blob/main/docs/src/patrol.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Example:-a-two-robot-patrol"><a class="docs-heading-anchor" href="#Example:-a-two-robot-patrol">Example: a two-robot patrol</a><a id="Example:-a-two-robot-patrol-1"></a><a class="docs-heading-anchor-permalink" href="#Example:-a-two-robot-patrol" title="Permalink"></a></h1><p>Two robots share a job. From time 6 on, at least one of them must be at a lookout post at every step; each must also, at some point, visit its own task area; and they must never collide. Neither robot can do its task while the other is away, so they have to take turns: one keeps watch while the other leaves, then they swap.</p><p>As an optimal control problem this is awkward to write by hand: it needs an assignment of who watches at each time, a choice of when each robot visits its task, and a choice of how the two keep apart, and the dynamics decide which combinations are feasible. In STL it is four lines, and the solver finds the schedule. The setup follows the <a href="../tutorial/">Tutorial</a>: double integrators, predicates as plain functions, and boxes as the <code>∧</code> of their faces. Each robot also stays in the 10 × 10 workspace and reports its control effort, for the objective below.</p><pre><code class="language-julia hljs">using DisciplinedSTL, Convex, HiGHS, LinearAlgebra
+
+T = 20
+function robot(name, start)
+    pos = Sampled(0:T; dims = 2, name)
+    vel = Sampled(0:T; dims = 2)
+    acc = Sampled(0:T-1; dims = 2)
+    P, V, U = pos.values, vel.values, acc.values
+    dynamics = [
+        [P[:, k+1] == P[:, k] + V[:, k] for k = 1:T]
+        [V[:, k+1] == V[:, k] + U[:, k] for k = 1:T]
+        pos(0) == start
+        vel(0) == [0, 0]
+        norm(vec(U), Inf) &lt;= 1
+        0 &lt;= P
+        P &lt;= 10
+    ]
+    effort = sum(abs(U))
+    pos, dynamics, effort
+end
+a, dynamics_a, effort_a = robot(:a, [1, 1])
+b, dynamics_b, effort_b = robot(:b, [2, 1])
+
+right_of(p, x) = p[1] - x
+left_of(p, x) = x - p[1]
+above(p, y) = p[2] - y
+below(p, y) = y - p[2]
+inside(pos, (x0, x1, y0, y1)) =
+    ∧(right_of.(pos, x0), left_of.(pos, x1), above.(pos, y0), below.(pos, y1))
+
+POST, TASK_A, TASK_B = (4, 6, 4, 6), (0, 2, 8, 10), (8, 10, 0, 2)</code></pre><p>Keeping two robots apart is a predicate of <em>both</em> their positions. In the max-norm, robot <code>p</code> is at least <code>d</code> from robot <code>q</code> when it is at least <code>d</code> east, west, north or south of it, so separation is the <code>∨</code> of four half-planes in the difference of positions:</p><pre><code class="language-julia hljs">east_of(p, q, d) = p[1] - q[1] - d
+north_of(p, q, d) = p[2] - q[2] - d
+apart(p, q, d) = ∨(east_of.(p, q, d), east_of.(q, p, d), north_of.(p, q, d), north_of.(q, p, d))</code></pre><h2 id="The-specification"><a class="docs-heading-anchor" href="#The-specification">The specification</a><a id="The-specification-1"></a><a class="docs-heading-anchor-permalink" href="#The-specification" title="Permalink"></a></h2><pre><code class="language-julia hljs">someone_watches = Always(6, T, inside(a, POST) ∨ inside(b, POST))
+tasks_done = Eventually(0, T, inside(a, TASK_A)) ∧ Eventually(0, T, inside(b, TASK_B))
+no_collision = Always(0, T, apart(a, b, 0.5))
+patrol = someone_watches ∧ tasks_done ∧ no_collision</code></pre><p>Each <code>∨</code> and <code>Eventually</code> is a choice: who watches at each time, when each task is visited, and which side each robot keeps to. Under the <code>Always</code>s these choices make the robustness neither concave nor convex; the normal form shows where:</p><pre><code class="language-julia hljs">normal_form(patrol)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">AllOf                                      NotDcp
+├─ AllOf                                   NotDcp
+│  ├─ AtAllTimes τ₁ on [6, 20]             NotDcp
+│  │  └─ AnyOf                             NotDcp
+│  │     ├─ AllOf                          Concave
+│  │     │  ├─ Atom right_of(a, 4) at τ₁   Affine
+│  │     │  ├─ Atom left_of(a, 6) at τ₁    Affine
+│  │     │  ├─ Atom above(a, 4) at τ₁      Affine
+│  │     │  └─ Atom below(a, 6) at τ₁      Affine
+│  │     └─ AllOf                          Concave
+│  │        ├─ Atom right_of(b, 4) at τ₁   Affine
+│  │        ├─ Atom left_of(b, 6) at τ₁    Affine
+│  │        ├─ Atom above(b, 4) at τ₁      Affine
+│  │        └─ Atom below(b, 6) at τ₁      Affine
+│  └─ AllOf                                NotDcp
+│     ├─ AtSomeTime τ₁ on [0, 20]          NotDcp
+│     │  └─ AllOf                          Concave
+│     │     ├─ Atom right_of(a, 0) at τ₁   Affine
+│     │     ├─ Atom left_of(a, 2) at τ₁    Affine
+│     │     ├─ Atom above(a, 8) at τ₁      Affine
+│     │     └─ Atom below(a, 10) at τ₁     Affine
+│     └─ AtSomeTime τ₁ on [0, 20]          NotDcp
+│        └─ AllOf                          Concave
+│           ├─ Atom right_of(b, 8) at τ₁   Affine
+│           ├─ Atom left_of(b, 10) at τ₁   Affine
+│           ├─ Atom above(b, 0) at τ₁      Affine
+│           └─ Atom below(b, 2) at τ₁      Affine
+└─ AtAllTimes τ₁ on [0, 20]                NotDcp
+   └─ AnyOf                                Convex
+      ├─ Atom east_of(a, b, 0.5) at τ₁     Affine
+      ├─ Atom east_of(b, a, 0.5) at τ₁     Affine
+      ├─ Atom north_of(a, b, 0.5) at τ₁    Affine
+      └─ Atom north_of(b, a, 0.5) at τ₁    Affine</code></pre><h2 id="Solving"><a class="docs-heading-anchor" href="#Solving">Solving</a><a id="Solving-1"></a><a class="docs-heading-anchor-permalink" href="#Solving" title="Permalink"></a></h2><p>With a big-M constant, the choices become binary variables, and HiGHS searches over them exactly. Robustness is an ordinary Convex.jl expression, so it combines with other terms; a small effort penalty picks, among the most robust trajectories, ones without needless manoeuvres:</p><pre><code class="language-julia hljs">ρ = robustness(patrol; M = 100)
+problem = maximize(ρ - 0.01 * (effort_a + effort_b), [dynamics_a; dynamics_b])
+solve!(problem, HiGHS.Optimizer; silent = true)
+round(evaluate(ρ); digits = 3)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">0.5</code></pre><p>A positive robustness means the whole patrol is met with that margin: someone is always at least 0.5 inside the post, both tasks are reached 0.5 inside their areas, and the robots never come within 0.5 + 0.5 of each other.</p><p>The animation shows one frame per time step; the post darkens once someone must be on watch:</p><pre><code class="language-julia hljs">using Plots
+box((x0, x1, y0, y1)) = Shape([x0, x1, x1, x0], [y0, y0, y1, y1])
+robots = [(evaluate(a.values), &quot;a&quot;, :royalblue), (evaluate(b.values), &quot;b&quot;, :darkorange)]
+animation = @animate for k in [0:T; fill(T, 6)]   # hold the last frame before looping
+    plot(box(POST); color = :gray, alpha = k &gt;= 6 ? 0.6 : 0.2, label = &quot;post&quot;)
+    plot!(box(TASK_A); color = :royalblue, alpha = 0.2, label = &quot;task a&quot;)
+    plot!(box(TASK_B); color = :darkorange, alpha = 0.2, label = &quot;task b&quot;)
+    for (P, name, color) in robots
+        plot!(P[1, 1:k+1], P[2, 1:k+1]; color, alpha = 0.5, label = &quot;&quot;)
+        scatter!(P[1, k+1:k+1], P[2, k+1:k+1]; color, markersize = 7, label = &quot;robot $name&quot;)
+    end
+    plot!(; title = &quot;t = $k&quot;, aspect_ratio = :equal, xlims = (0, 10), ylims = (0, 10))
+end
+gif(animation, &quot;patrol.gif&quot;; fps = 4, show_msg = false)</code></pre><p><img src="../patrol.gif" alt/></p><h2 id="The-handoff"><a class="docs-heading-anchor" href="#The-handoff">The handoff</a><a id="The-handoff-1"></a><a class="docs-heading-anchor-permalink" href="#The-handoff" title="Permalink"></a></h2><p>Who watches when is easiest to see over time. On the recorded trajectories, the robustness of <code>inside(robot, POST)</code> at each time is how far inside the post that robot is, positive exactly when it is there:</p><pre><code class="language-julia hljs">recorded(robot) = Sampled(0:T, evaluate(robot.values); name = robot.name)
+depth(robot, t) = robustness(At(t, inside(recorded(robot), POST)))
+
+plt = plot(; xlabel = &quot;time&quot;, ylabel = &quot;depth inside the post&quot;, legend = :outerbottom, legend_column = 3)
+vspan!(plt, [6, T]; color = :gray, alpha = 0.15, label = &quot;someone must watch&quot;)
+hline!(plt, [0]; color = :black, label = &quot;&quot;)
+for (robot, color) in [(a, :royalblue), (b, :darkorange)]
+    plot!(plt, 0:T, [depth(robot, t) for t = 0:T]; color, marker = :circle, label = &quot;robot $(robot.name)&quot;)
+end</code></pre><p><img src="../handoff.svg" alt/></p><p>In the shaded window at least one curve is always at or above 0.5: robot <code>b</code> keeps watch while <code>a</code> visits its task, and <code>a</code> takes over when it returns, freeing <code>b</code> to reach its own task by the end. Neither the order of the trips nor the time of the handoff was written anywhere: they are the solver&#39;s choices, made to satisfy every part of the specification with the largest margin.</p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../tutorial/">« Tutorial</a><a class="docs-footer-nextpage" href="../api/">API »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Sunday 29 November 2026 19:27">Sunday 29 November 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
