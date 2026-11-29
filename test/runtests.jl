@@ -37,7 +37,7 @@ examples(s = x) = [
         D,
     ),
     (
-        Not(Always(Between(0, 4), H(above1, s))),
+        ¬Always(Between(0, 4), H(above1, s)),
         "SomeTime τ₁ on [0, 4]\n└─ Atom ¬above1(x) at τ₁",
         1,
         M,
@@ -51,7 +51,7 @@ examples(s = x) = [
         M,
     ),
     (
-        And([Always(Between(0, 1), H(above1, s)), Always(Between(1, 3), H(above1, s))]),
+        Always(Between(0, 1), H(above1, s)) ∧ Always(Between(1, 3), H(above1, s)),
         "Atom above1(x) on [0, 3]",
         -1,
         C,

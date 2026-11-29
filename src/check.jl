@@ -2,24 +2,9 @@ abstract type Direction end
 struct Synthesis <: Direction end       # maximise robustness: needs it concave
 struct Falsification <: Direction end   # minimise robustness: needs it convex
 
-@enum Tag TagConvex TagDecomposable TagMixedInteger TagNonconvex   # ordered; join = max
-@enum Guarantee Exact Sufficient Necessary
+"""How hard optimising robustness is, easiest first. A node is as hard as its hardest part."""
+@enum Tag TagConvex TagDecomposable TagMixedInteger TagNonconvex
 tagname(t::Tag) = chopprefix(string(t), "Tag")
-
-struct Report
-    direction::Direction
-    tag::Tag
-    guarantee::Guarantee
-    offender::Union{Nothing,Node}
-    path::Vector{Int}          # child indices from the root to the offender
-    message::String
-    root::Node
-end
-struct NotDisciplinedError <: Exception
-    report::Report
-end
-Base.showerror(io::IO, e::NotDisciplinedError) =
-    print(io, "NotDisciplinedError: ", e.report.message, "\n", e.report)
 
 const VEXITY = Dict(
     Convex.ConstVexity => :affine,
@@ -33,65 +18,78 @@ const VEXITY = Dict(
 function curvature(h::Holds)
     out = h.μ((Convex.Variable(dim(s)) for s in h.signals)...)
     out isa Real && return :affine
-    out isa Convex.AbstractExpr &&
-        size(out) == (1, 1) &&
-        return VEXITY[typeof(Convex.vexity(out))]
-    throw(ArgumentError("predicate $(pname(h.μ)) must return a scalar"))
+    out isa Convex.AbstractExpr && size(out) == (1, 1) ||
+        throw(ArgumentError("predicate $(pname(h.μ)) must return a scalar"))
+    VEXITY[typeof(Convex.vexity(out))]
 end
 
-rule(n::Atom, ::Synthesis, _) =
+"""The tag of node `n` for direction `d`."""
+function tag end
+child_tags(n, d) = [tag(c, d) for c in children(n)]
+
+# Synthesis maximises robustness. A min (AllOf, EveryTime) of concave terms stays concave;
+# a max (AnyOf, SomeTime) needs a discrete choice of which term to maximise.
+tag(n::Atom, ::Synthesis) =
     curvature(n.holds) in (:affine, :concave) ? TagConvex : TagNonconvex
-rule(n::Atom, ::Falsification, _) =
-    curvature(n.holds) in (:affine, :convex) ?
-    (n.when.lo == n.when.hi ? TagConvex : TagDecomposable) : TagNonconvex
-rule(::MinNode, ::Synthesis, ts) = maximum(ts)
-rule(::MaxNode, ::Synthesis, ts) = max(TagMixedInteger, ts...)
-rule(::MinNode, ::Falsification, ts) = max(TagDecomposable, ts...)
-rule(::MaxNode, ::Falsification, ts) =
-    all(==(TagConvex), ts) ? TagConvex : max(TagMixedInteger, ts...)
+tag(n::MinNode, d::Synthesis) = maximum(child_tags(n, d))
+tag(n::MaxNode, d::Synthesis) = max(TagMixedInteger, child_tags(n, d)...)
 
-"""Tag of every node of `root` for `dir`."""
-function tags(root::Node, dir::Direction)
-    memo = IdDict{Node,Tag}()
-    walk(n) = get!(() -> rule(n, dir, map(walk, children(n))), memo, n)
-    walk(root)
-    memo
+# Falsification minimises robustness. A max of convex terms stays convex; a min splits into one
+# independent subproblem per term (and per time, for an atom over a window).
+function tag(n::Atom, ::Falsification)
+    curvature(n.holds) in (:affine, :convex) || return TagNonconvex
+    n.when.lo == n.when.hi ? TagConvex : TagDecomposable
+end
+tag(n::MinNode, d::Falsification) = max(TagDecomposable, child_tags(n, d)...)
+function tag(n::MaxNode, d::Falsification)
+    t = maximum(child_tags(n, d))
+    t == TagConvex ? TagConvex : max(TagMixedInteger, t)
 end
 
 """
-    check(spec, dir::Direction) -> Report
-
-Whether `spec` (a `Formula` or `Node`) is disciplined for `dir`, and if not the first node responsible.
+Whether a spec is disciplined for `direction`: its `tag`, and unless that is Convex, the
+`offender`, the first node (in pre-order) responsible for it. `root` is the spec's normal form.
 """
-check(spec::Formula, dir::Direction) = check(normal_form(spec), dir)
-function check(root::Node, dir::Direction)
-    tg = tags(root, dir)
-    t = tg[root]
-    off, path = t == TagConvex ? (nothing, Int[]) : offender(root, tg, t)
-    Report(dir, t, guarantee(root, dir), off, path, message(off, t, dir), root)
+struct Report
+    direction::Direction
+    tag::Tag
+    offender::Union{Nothing,Node}
+    root::Node
 end
 
-guarantee(_, ::Synthesis) = Exact
-guarantee(root, ::Falsification) =
-    all(a -> a.when.lo == a.when.hi || curvature(a.holds) == :affine, atoms(root)) ? Exact :
-    Necessary
+"""
+    check(spec, direction) -> Report
 
-"""First node in pre-order with tag `t` whose children all have lower tags, and its path."""
-function offender(n, tg, t, path = Int[])
-    i = findfirst(c -> tg[c] == t, children(n))
-    i === nothing ? (n, path) : offender(children(n)[i], tg, t, [path; i])
+Whether `spec` (a `Formula` or a normal-form `Node`) is disciplined for `Synthesis()` or
+`Falsification()`, and if not, which subformula is responsible.
+"""
+check(spec::Formula, d::Direction) = check(normal_form(spec), d)
+function check(root::Node, d::Direction)
+    t = tag(root, d)
+    Report(d, t, t == TagConvex ? nothing : offender(root, d, t), root)
 end
 
-dirname(d::Direction) = string(nameof(typeof(d)))
+"""The first node below `n` with tag `t` whose children all have lower tags."""
+function offender(n, d, t)
+    i = findfirst(c -> tag(c, d) == t, children(n))
+    i === nothing ? n : offender(children(n)[i], d, t)
+end
+
+"""One sentence naming the offender's source formula, e.g. "Eventually over [2, 6] is MixedInteger for Synthesis."."""
+function message(r::Report)
+    direction = string(nameof(typeof(r.direction)))
+    r.offender === nothing && return "Convex for $direction."
+    curv = r.offender isa Atom ? " (its predicate is $(curvature(r.offender.holds)))" : ""
+    "$(describe(r.offender.source)) is $(tagname(r.tag)) for $direction$curv."
+end
 describe(φ::Holds) = label(φ)
 describe(φ::Not) = "Not " * describe(φ.arg)
 describe(φ::Formula) =
     string(nameof(typeof(φ))) *
     (hasproperty(φ, :when) ? " over [$(fmt(φ.when.a)), $(fmt(φ.when.b))]" : "")
-reason(n, t) =
-    t == TagMixedInteger ? "needs a discrete choice" :
-    t == TagDecomposable ? "splits into independent subproblems" :
-    "has a $(curvature(n.holds)) predicate"
-message(::Nothing, t, dir) = "Convex for $(dirname(dir))."
-message(n, t, dir) =
-    "$(describe(n.source)) $(reason(n, t)) ($(tagname(t))) for $(dirname(dir))."
+
+struct NotDisciplinedError <: Exception
+    report::Report
+end
+Base.showerror(io::IO, e::NotDisciplinedError) =
+    print(io, "NotDisciplinedError: ", message(e.report), "\n", e.report)

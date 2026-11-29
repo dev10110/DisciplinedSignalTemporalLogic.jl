@@ -3,13 +3,10 @@
     @test check(spec, Falsification()).tag == fal
 end
 
-r = check(And([H(above1), Eventually(Between(2, 3), H(above2))]), Synthesis())
-@test r.offender isa SomeTime && r.path == [2]
-@test r.message ==
-      "Eventually over [2, 3] needs a discrete choice (MixedInteger) for Synthesis."
-@test check(H(outside), Synthesis()).message ==
-      "outside(x) has a convex predicate (Nonconvex) for Synthesis."
-@test check(Not(H(outside)), Synthesis()).tag == TagConvex
-@test check(Always(Between(0, 1), H(outside)), Falsification()).guarantee ==
-      DisciplinedSTL.Necessary
+r = check(H(above1) ∧ Eventually(Between(2, 3), H(above2)), Synthesis())
+@test r.offender isa SomeTime
+@test DisciplinedSTL.message(r) == "Eventually over [2, 3] is MixedInteger for Synthesis."
+@test DisciplinedSTL.message(check(H(outside), Synthesis())) ==
+      "outside(x) is Nonconvex for Synthesis (its predicate is convex)."
+@test check(¬H(outside), Synthesis()).tag == TagConvex
 @test_throws ArgumentError check(Holds(p -> [p; p], x), Synthesis())

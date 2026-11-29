@@ -8,7 +8,7 @@ import AbstractTrees, Convex
 using AbstractTrees: PreOrderDFS, print_tree
 using Convex: evaluate
 
-export Between, Signal, Holds, Not, And, Or, Implies, Always, Eventually, Until, ∧, ∨, ¬
+export Between, Signal, Holds, Always, Eventually, Until, ∧, ∨, ¬, →
 export Synthesis, Falsification, normal_form, check, compile, evaluate
 
 include("time.jl")

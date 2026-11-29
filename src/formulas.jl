@@ -33,10 +33,14 @@ struct Until <: Formula
     rhs::Formula
 end
 
-"""`φ ∧ ψ`, `φ ∨ ψ`, `¬φ`: sugar for `And`, `Or`, `Not`; chains like `a ∧ b ∧ c` build one flat `And`."""
+"""
+`φ ∧ ψ`, `φ ∨ ψ`, `¬φ`, `φ → ψ`: the logical connectives (typed `\\wedge`, `\\vee`, `\\neg`, `\\to`).
+Chains like `a ∧ b ∧ c` build one flat conjunction; for a list, use `reduce(∧, φs)`.
+"""
 ∧(φ::Formula, ψ::Formula) = And([parts(And, φ); parts(And, ψ)])
 ∨(φ::Formula, ψ::Formula) = Or([parts(Or, φ); parts(Or, ψ)])
 ¬(φ::Formula) = Not(φ)
+→(φ::Formula, ψ::Formula) = Implies(φ, ψ)
 parts(T, φ) = φ isa T ? φ.args : [φ]
 
 """
@@ -50,13 +54,8 @@ end
 negation(μ::Function) = Negated(μ)
 negation(n::Negated) = n.μ
 
-const ANON = IdDict{Any,Int}()
-"""Predicate name: `nameof(μ)`, or μ₁, μ₂, … for anonymous functions in order of appearance."""
-function pname(μ)
-    n = string(nameof(μ))
-    startswith(n, '#') || return n
-    "μ" * subscript(get!(ANON, μ, length(ANON) + 1))
-end
+"""Predicate name: `nameof(μ)`, or `μ` for anonymous functions."""
+pname(μ) = startswith(string(nameof(μ)), '#') ? "μ" : string(nameof(μ))
 pname(n::Negated) = "¬" * pname(n.μ)
 subscript(k) = join(Char(0x2080 + d) for d in reverse(digits(k)))
 label(h::Holds) = pname(h.μ) * "(" * join((s.name for s in h.signals), ", ") * ")"

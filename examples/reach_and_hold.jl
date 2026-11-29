@@ -9,10 +9,9 @@ pos = Signal(t, P; name = :pos)                       # piecewise linear, t ↦ 
 stay_left(p) = 9 - p[1]
 near_goal(p) = 1 - norm(p - [8, 8], Inf)
 
-spec = And([
-    Always(Between(0, 10), Holds(stay_left, pos)),
-    Always(Between(6, 6), Holds(near_goal, pos)),
-])
+spec =
+    Always(Between(0, 10), Holds(stay_left, pos)) ∧
+    Always(Between(6, 6), Holds(near_goal, pos))
 
 ρ, stl_constraints = compile(spec, Synthesis())
 dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k = 1:20]

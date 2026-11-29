@@ -10,15 +10,15 @@ Specs that are not disciplined are reported along with the subformula that break
 | Construct | Synthesis (maximise ρ) | Falsification (minimise ρ) |
 | --- | --- | --- |
 | Predicate μ(x) ≥ 0 | μ concave | μ convex (affine works for both) |
-| `And`, `Always` | Convex | Decomposable |
-| `Or`, `Eventually` over a window | MixedInteger | Convex |
+| `∧`, `Always` | Convex | Decomposable |
+| `∨`, `Eventually` over a window | MixedInteger | Convex |
 | Any operator over `Between(t, t)` | a time shift | a time shift |
 
 ## Walkthrough
 
 Signals are piecewise linear. Their values are numbers (recorded data) or a Convex.jl expression
-(a decision variable). Predicates are plain Julia functions of the signal values. `∧`, `∨` and `¬`
-(typed `\wedge`, `\vee`, `\neg`) are sugar for `And`, `Or` and `Not`.
+(a decision variable). Predicates are plain Julia functions of the signal values. Formulas are combined
+with `∧`, `∨`, `¬` and `→` (typed `\wedge`, `\vee`, `\neg`, `\to`).
 
 ```@example tour
 using DisciplinedSTL
@@ -63,7 +63,7 @@ P, U = Variable(2, 21), Variable(2, 20)
 pos = Signal(0:0.5:10, P; name = :pos)
 stay_left(p) = 9 - p[1]
 near_goal(p) = 1 - norm(p - [8, 8], Inf)
-spec = And([Always(Between(0, 10), Holds(stay_left, pos)), Always(Between(6, 6), Holds(near_goal, pos))])
+spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Always(Between(6, 6), Holds(near_goal, pos))
 
 ρ, stl = compile(spec, Synthesis())
 dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k = 1:20]

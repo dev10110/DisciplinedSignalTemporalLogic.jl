@@ -40,28 +40,28 @@ The root formula is evaluated at t = 0 (or at the signal's start time). So times
 
 ## Pipeline
 
-Compilation is four short passes, each a pure function on formulas.
+Compilation is four short passes, each a pure function.
 
-1. **Normalise:** push negations down to predicates (negation normal form). Robustness is unchanged.
-2. **Build the normal form:** `And` and `Always` become `AllOf` or merged atoms, `Or` and `Implies` become `AnyOf`, `Eventually` over a window becomes `SomeTime`, `Always` over a body with choices becomes `EveryTime`, and `Until` becomes a `SomeTime` over its switch time. The tree is an ordinary value, printed with its tags and returned at any point by `normal_form`.
-3. **Tag, for a direction:** `check(spec, Synthesis())` or `check(spec, Falsification())` marks each node `Convex`, `Decomposable``, MixedInteger or Nonconvex`, and names the first offending node and its path. Checking never compiles, so it can be called on any formula at any stage of writing it.
-4. **Emit:** the convex synthesis back end accepts a `Convex` root and, for each atom, adds Convex.jl constraints ρ ≤ μ(x(t)) at the times the time representation requires, returning the robustness variable ρ.
+1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `EveryTime` and `SomeTime`, and `Until` becomes a `SomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, EveryTime ↔ SomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
+2. **Simplify:** merge and flatten, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form`.
+3. **Tag, for a direction:** `check(spec, Synthesis())` or `check(spec, Falsification())` tags each node `Convex`, `Decomposable`, `MixedInteger` or `Nonconvex`, and names the first offending node. Checking never compiles, so it can be called on any formula at any stage of writing it.
+4. **Emit:** `compile(spec, Synthesis())` accepts a `Convex` root and, for each atom, adds Convex.jl constraints ρ ≤ μ(x(t)) at the times the time representation requires, returning the robustness variable ρ.
 
 The user then maximises ρ, or constrains ρ ≥ r, alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
 
 ## API sketch
 
-The whole public surface is two small type hierarchies (formulas and normal-form nodes), one time type, signals, eight formula types, `check`, `evaluate`, `normal_form`, `compile`, and a `latexify` recipe.
+The whole public surface is one time type, signals, `Holds` and three temporal operators, the connectives `∧ ∨ ¬ →`, the two directions, `check`, `evaluate`, `normal_form`, `compile`, and a `latexify` recipe.
 
 ```julia
-# What users write. Internal types (Instant, Span, Literal, the five node types,
+# What users write. Internal types (Instant, Span, Negated, the five node types,
 # Report) are defined in Implementation spec → Data structures.
 
 Between(a, b)                          # a window from a to b after now; 0 ≤ a ≤ b
 Signal(times, values; name = :x)       # piecewise linear, t ↦ ℝᵖ; values a Convex.jl expression or numbers
 
 Holds(μ, signals...)                   # μ(states...) ≥ 0, with μ a plain Julia function
-Not(φ); And([φ, ψ, …]); Or([φ, ψ, …]); Implies(φ, ψ)
+¬φ; φ ∧ ψ; φ ∨ ψ; φ → ψ                 # \neg, \wedge, \vee, \to; reduce(∧, φs) for a list
 Always(Between(a, b), φ); Eventually(Between(a, b), φ); Until(Between(a, b), φ, ψ)
 
 normal_form(spec)                      # the normalised tree
@@ -74,7 +74,7 @@ latexify(spec)                         # with Latexify loaded
 Using it alongside Convex.jl:
 
 ```julia
-using DisciplinedSTL, Convex, Clarabel
+using DisciplinedSTL, Convex, Clarabel, LinearAlgebra
 
 t = 0:0.5:10
 P = Variable(2, 21)
@@ -84,11 +84,11 @@ pos = Signal(t, P; name = :pos)                       # piecewise linear, t ↦ 
 stay_left(p) = 9 - p[1]
 near_goal(p) = 1 - norm(p - [8, 8], Inf)
 
-spec = And([Always(Between(0, 10), Holds(stay_left, pos)), Always(Between(6, 6), Holds(near_goal, pos))])
+spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Always(Between(6, 6), Holds(near_goal, pos))
 
 ρ, stl_constraints = compile(spec, Synthesis())   # errors with the tagged tree if spec is not Convex for synthesis
 dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k in 1:20]
-problem = maximize(ρ, [stl_constraints; dynamics; P[:, 1] == [0, 0]; norm(U, Inf) <= 2])
+problem = maximize(ρ, [stl_constraints; dynamics; P[:, 1] == [0, 0]; norm(vec(U), Inf) <= 2])
 solve!(problem, Clarabel.Optimizer)
 
 evaluate(spec)   # numeric robustness of the solved signals; should match ρ
@@ -98,19 +98,19 @@ evaluate(spec)   # numeric robustness of the solved signals; should match ρ
 
 `evaluate(spec)` computes robustness numerically. After a solve it reads the solved values out of the signals, like Convex.jl's `evaluate`; on recorded data the signals simply hold numbers. It walks the same normal form with plain min and max, so checking that `evaluate` agrees with the solved ρ tests the compiler against a direct implementation, nested time included.
 
-The normal form is visible from the first line of user code, with its tags:
+The normal form is visible from the first line of user code, and `check` shows it with its tags:
 
 ```julia
 julia> normal_form(spec)
-AllOf                                   Convex
-├─ Atom stay_left(pos) on [0, 10]       Convex
-└─ Atom near_goal(pos) at 6             Convex
+AllOf
+├─ Atom stay_left(pos) on [0, 10]
+└─ Atom near_goal(pos) at 6
 
-julia> normal_form(And([Always(Between(0, 10), Holds(stay_left, pos)), Eventually(Between(2, 6), Holds(near_goal, pos))]))
+julia> check(Always(Between(0, 10), Holds(stay_left, pos)) ∧ Eventually(Between(2, 6), Holds(near_goal, pos)), Synthesis())
 AllOf                                   MixedInteger
 ├─ Atom stay_left(pos) on [0, 10]       Convex
-└─ SomeTime [2, 6]                      MixedInteger   ← flexible eventually needs a discrete choice
-   └─ Atom near_goal(pos) at τ          Convex
+└─ SomeTime τ₁ on [2, 6]                MixedInteger   ← Eventually over [2, 6] is MixedInteger for Synthesis.
+   └─ Atom near_goal(pos) at τ₁         Convex
 ```
 
 Formulas also render as LaTeX in textbook notation, through a Latexify.jl recipe loaded as a package extension, so Latexify stays an optional dependency. Predicates print by function name, which is one more reason to write them as named functions:
@@ -151,7 +151,7 @@ Version 1 builds the whole front end, the convex synthesis back end, numeric eva
 | In version 1 | Not in version 1 |
 | --- | --- |
 | `Between`, `Signal` (piecewise linear, Convex.jl or numeric values) | Discrete-time and Bézier signals |
-| All eight formula types, including `Or`, `Implies`, `Until` | Unbounded windows, past-time operators |
+| All STL operators, including `∨`, `→`, `Until` | Unbounded windows, past-time operators |
 | `normal_form`, with negation normal form, flattening and simplification | Grounding binders into finite `AnyOf`/`AllOf` |
 | `check` for `Synthesis()` and `Falsification()` | `compile(spec, Falsification())`, certificates |
 | `compile(spec, Synthesis())` for `Convex` specs | MILP, GCS or DCCP back ends |
@@ -168,14 +168,15 @@ Version 1 builds the whole front end, the convex synthesis back end, numeric eva
 | Evaluation time of the root | t = 0. Every time a spec needs must lie inside each relevant signal's \[first(times), last(times)\], otherwise `ArgumentError`. |
 | Window endpoints off the grid | Allowed. Endpoints are added to the evaluation grid and signals are interpolated there; this keeps checks exact (see Compile). |
 | Signal names | `Signal(times, values; name = :x)`. Names are used only for printing and LaTeX. |
-| Predicate names | `nameof(μ)`; anonymous functions print as μ₁, μ₂, … in order of appearance. |
+| Predicate names | `nameof(μ)`; anonymous functions print as μ. |
 | Julia version | 1.9 or later, for package extensions. |
+| Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains such as `a ∧ b ∧ c` build one flat conjunction. |
 | Predicate requirements | Predicates must also accept plain numeric vectors and return a number (needed by evaluate), and should be written as generic, differentiable Julia code, e.g. using LinearAlgebra's norm, so a later DCCP back end can linearise them with ForwardDiff. Version 1 tests the first requirement; the second is documented. |
-| Non-convex regions | Write obstacle avoidance as an Or of affine Holds (one half-space per face), not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. The Or form is MixedInteger, which a MILP back end handles exactly; the single convex predicate is Nonconvex and only DCCP could use it. |
+| Non-convex regions | Write obstacle avoidance as a `∨` of affine Holds (one half-space per face), not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. The `∨` form is MixedInteger, which a MILP back end handles exactly; the single convex predicate is Nonconvex and only DCCP could use it. |
 
 ### Data structures
 
-Times in the normal form are written as an anchor plus an offset. Anchor 0 is the root (absolute time); anchor k is the variable bound by the k-th enclosing binder, counting from the root. This is how relative time survives inside `SomeTime` and `EveryTime` without ambiguity.
+Times in the normal form are written as an anchor plus an offset. Anchor 0 is the root (absolute time); anchor k is the variable bound by the k-th enclosing binder, counting from the root, and each binder node records the anchor it binds. This is how relative time survives inside `SomeTime` and `EveryTime` without ambiguity.
 
 ```julia
 # time.jl
@@ -208,89 +209,78 @@ dim(s::Signal) = size(s.values, 1)
 abstract type Formula end
 struct Holds <: Formula; μ::Function; signals::Vector{Signal}; end
 Holds(μ::Function, signals::Signal...) = Holds(μ, collect(signals))
-struct Not <: Formula; arg::Formula; end
-struct And <: Formula; args::Vector{Formula}; end
-struct Or <: Formula; args::Vector{Formula}; end
-struct Implies <: Formula; lhs::Formula; rhs::Formula; end
+struct Not <: Formula; arg::Formula; end                  # internal: written ¬φ
+struct And <: Formula; args::Vector{Formula}; end         # internal: written φ ∧ ψ
+struct Or <: Formula; args::Vector{Formula}; end          # internal: written φ ∨ ψ
+struct Implies <: Formula; lhs::Formula; rhs::Formula; end   # internal: written φ → ψ
 struct Always <: Formula; when::Between; arg::Formula; end
 struct Eventually <: Formula; when::Between; arg::Formula; end
 struct Until <: Formula; when::Between; lhs::Formula; rhs::Formula; end
+struct Negated <: Function; μ::Function; end              # the predicate −μ; Negated(Negated(μ)) is μ
 
 # normal_form.jl
-struct Literal; holds::Holds; negated::Bool; end   # negated: the condition is −μ ≥ 0
 abstract type Node end
-struct Atom <: Node; literal::Literal; when::Span; source::Formula; end
+struct Atom <: Node; holds::Holds; when::Span; source::Formula; end   # under a negation, holds.μ is Negated
 struct AllOf <: Node; children::Vector{Node}; source::Formula; end
 struct AnyOf <: Node; children::Vector{Node}; source::Formula; end
-struct SomeTime <: Node; window::Span; child::Node; source::Formula; end    # binds the next anchor
-struct EveryTime <: Node; window::Span; child::Node; source::Formula; end   # binds the next anchor
+struct SomeTime <: Node; anchor::Int; window::Span; child::Node; source::Formula; end
+struct EveryTime <: Node; anchor::Int; window::Span; child::Node; source::Formula; end
 
 # check.jl
 abstract type Direction end
 struct Synthesis <: Direction end
 struct Falsification <: Direction end
 
-abstract type Backend end
-struct ConvexBackend <: Backend end           # the only back end in version 1
-accepts(::ConvexBackend, ::Synthesis) = TagConvex
-
 @enum Tag TagConvex TagDecomposable TagMixedInteger TagNonconvex   # ordered; join = max
-@enum Guarantee Exact Sufficient Necessary
 
 struct Report
     direction::Direction
     tag::Tag
-    guarantee::Guarantee
-    offender::Union{Nothing, Node}
-    path::Vector{Int}          # child indices from the root to the offender
-    message::String
+    offender::Union{Nothing, Node}   # first node responsible for the tag; nothing when Convex
+    root::Node                       # the normal form that was checked
 end
 struct NotDisciplinedError <: Exception; report::Report; end
 ```
 
-Tag values carry a Tag prefix in code because Convex is also the name of the Convex.jl module; this document uses the short names Convex, Decomposable, MixedInteger and Nonconvex. Every node keeps `source`, the user formula it came from, so reports point at what the user wrote. Exports: the formula types, `Between`, `Signal`, `Synthesis`, `Falsification`, `normal_form`, `check`, `compile`, `evaluate`, `Report`, `NotDisciplinedError`, and the `Tag` and `Guarantee` values, and ConvexBackend.
+Tag values carry a Tag prefix in code because Convex is also the name of the Convex.jl module; this document uses the short names Convex, Decomposable, MixedInteger and Nonconvex. Every node keeps `source`, the user formula it came from, so reports point at what the user wrote. Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `Synthesis`, `Falsification`, `normal_form`, `check`, `compile` and `evaluate`; everything else is used qualified.
 
 ### Normalisation rules
 
-`normal_form(spec)` computes `nf(spec, Instant(0, 0))`, pushing negations down as it goes, then simplifies. In the table, `now` is the current time, d is the anchor the new binder takes (one more than the binders above it), τ = `Instant(d, 0)` and σ = `Instant(d + 1, 0)`. Every output node records the input formula as its `source`.
+`normal_form(spec)` computes `simplify(build(spec, Instant(0, 0), 0))`. `build(φ, now, depth)` translates φ evaluated at `now` under `depth` binders; a new binder takes anchor depth + 1, with τ = `Instant(depth + 1, 0)` and σ = `Instant(depth + 2, 0)`. Every output node records the input formula as its `source`.
 
-| Input | Output |
+| Input | Output of `build` |
 | --- | --- |
-| `Holds(μ, s…)` | `Atom(Literal(h, false), Span(now, now))` |
-| `Not(Holds(μ, s…))` | `Atom(Literal(h, true), Span(now, now))` |
-| `Not(Not(φ))` | nf(φ) |
-| `And(φs)`, `Not(Or(φs))` | `AllOf` of nf(φ) for each φ, negated in the second case |
-| `Or(φs)`, `Not(And(φs))` | `AnyOf` of the same |
-| `Implies(φ, ψ)` | `AnyOf(nf(¬φ), nf(ψ))` |
-| `Not(Implies(φ, ψ))` | `AllOf(nf(φ), nf(¬ψ))` |
-| `Always(I, φ)` or `Eventually(I, φ)` with a = b | nf(φ) at `shift(now, a)`: no node |
-| `Always(I, φ)` | `EveryTime(window(now, I), nf(φ) at τ)` |
-| `Eventually(I, φ)` | `SomeTime(window(now, I), nf(φ) at τ)` |
-| `Not(Always(I, φ))` | as `Eventually(I, Not(φ))` |
-| `Not(Eventually(I, φ))` | as `Always(I, Not(φ))` |
-| `Until(I, φ, ψ)` | `SomeTime(window(now, I), AllOf(nf(ψ) at τ, EveryTime(Span(now, τ), nf(φ) at σ)))`; when a = b the `SomeTime` is dropped and τ is `shift(now, a)` |
-| `Not(Until(I, φ, ψ))` | `EveryTime(window(now, I), AnyOf(nf(¬ψ) at τ, SomeTime(Span(now, τ), nf(¬φ) at σ)))`; same rule when a = b |
+| `Holds(μ, s…)` | `Atom(h, Span(now, now))` |
+| `¬φ` | `negate(build(φ))` |
+| `φ ∧ ψ …` | `AllOf` of the parts |
+| `φ ∨ ψ …` | `AnyOf` of the parts |
+| `φ → ψ` | `AnyOf(negate(build(φ)), build(ψ))` |
+| `Always(I, φ)` or `Eventually(I, φ)` with a = b | build(φ) at `shift(now, a)`: no node |
+| `Always(I, φ)` | `EveryTime(window(now, I), build(φ) at τ)` |
+| `Eventually(I, φ)` | `SomeTime(window(now, I), build(φ) at τ)` |
+| `Until(I, φ, ψ)` | `SomeTime(window(now, I), AllOf(build(ψ) at τ, EveryTime(Span(now, τ), build(φ) at σ)))`; when a = b the `SomeTime` is dropped, τ is `shift(now, a)` and σ takes anchor depth + 1 |
 
-Then apply these simplifications bottom-up until nothing changes:
+`negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `EveryTime` ↔ `SomeTime` (keeping window and anchor), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `EveryTime(W, AnyOf(¬ψ at τ, SomeTime(Span(now, τ), ¬φ at σ)))`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
+
+`simplify` then applies these rules bottom-up, in one pass:
 
 1. **Flatten:** an `AllOf` child of an `AllOf`, or an `AnyOf` child of an `AnyOf`, is spliced into its parent. A single-child `AllOf` or `AnyOf` is replaced by its child.
 2. **Distribute:** `EveryTime(W, AllOf(cs))` becomes `AllOf(EveryTime(W, c) for c in cs)`.
-3. **Fold:** `EveryTime(W, Atom(ℓ, Span(lo, hi)))`, where the binder has anchor d, becomes `Atom(ℓ, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `shift(W.lo, lo.offset)`, hi′ = `shift(W.hi, hi.offset)`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
-4. **Merge:** within one `AllOf`, two atoms with the same literal (same μ by `===`, same signals by `===`, same `negated`), whose spans have the same anchors and overlap or touch, become one atom over the union.
+3. **Fold:** `EveryTime(W, Atom(h, Span(lo, hi)))` with anchor d becomes `Atom(h, Span(lo′, hi′))`. An endpoint anchored to d is replaced by the matching end of W plus its offset (lo′ = `shift(W.lo, lo.offset)`, hi′ = `shift(W.hi, hi.offset)`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+4. **Merge:** within one `AllOf`, two atoms with the same predicate (same μ by `===`, same signals by `===`), whose spans have the same anchor and overlap or touch, become one atom over the union.
 
-After simplification, renumber anchors so binders are numbered by depth again. `Base.show` prints the tree with one node per line: binder variables as τ₁, τ₂, …; an `Instant` as its absolute value (anchor 0) or as τₖ + offset; a span as `at t` when lo = hi, otherwise `on [lo, hi]`.
+Binders that survive keep their anchors, so no renumbering is needed. `Base.show` prints the tree with one node per line (drawn by AbstractTrees.jl): binder variables as τ₁, τ₂, …; an `Instant` as its absolute value (anchor 0) or as τₖ + offset; a span as `at t` when lo = hi, otherwise `on [lo, hi]`.
 
 ### Tag rules
 
-Tags are ordered Convex < Decomposable < MixedInteger < Nonconvex, and join is the maximum. A literal's curvature comes first:
+Tags are ordered Convex < Decomposable < MixedInteger < Nonconvex, and join is the maximum. An atom's curvature comes first:
 
-1. Build one placeholder `Convex.Variable(dim(s))` per signal of the `Holds`, and call μ on them.
+1. Build one placeholder `Convex.Variable(dim(s))` per signal of the `Holds`, and call μ on them. A negated μ is `Negated(μ)`, so this computes −μ and Convex.jl's analysis swaps concave and convex itself.
 2. A plain number is **affine**. A scalar Convex.jl expression is classified by `Convex.vexity`: constant or affine is **affine**, concave is **concave**, convex is **convex**, not DCP is **nonconvex**. Anything else is an `ArgumentError` (predicates must return a scalar).
-3. A negated literal swaps concave and convex.
 
 | Node | Synthesis | Falsification |
 | --- | --- | --- |
-| `Atom` | Convex if the literal is affine or concave, else Nonconvex | Affine or convex literal: Convex at a point, Decomposable over a window. Otherwise Nonconvex |
+| `Atom` | Convex if the predicate is affine or concave, else Nonconvex | Affine or convex predicate: Convex at a point, Decomposable over a window. Otherwise Nonconvex |
 | `AllOf` | join of children | join of Decomposable and the children |
 | `AnyOf` | join of MixedInteger and the children | Convex if every child is Convex, else join of MixedInteger and the children |
 | `SomeTime` | join of MixedInteger and the child | Convex if the child is Convex, else join of MixedInteger and the child |
@@ -299,9 +289,9 @@ Tags are ordered Convex < Decomposable < MixedInteger < Nonconvex, and join is t
 `check(spec, dir)` accepts a `Formula` (normalising it first) or a `Node`, and returns a `Report`:
 
 - **tag**: the root's tag.
-- **guarantee**: `Exact` for synthesis. For falsification, `Exact` when every atom over a non-zero window has an affine literal, otherwise `Necessary`, because checking breakpoints is then only a necessary condition.
 - **offender**: the first node in pre-order whose tag equals the root's tag and whose children all have lower tags (or which is an atom). It is `nothing` when the root is Convex.
-- **message**: one sentence naming the offender's source formula, its window and the reason, for example: "Eventually over \[2, 6\] needs a discrete choice (MixedInteger) for Synthesis."
+
+`message(report)` gives one sentence naming the offender's source formula and its window, for example "Eventually over \[2, 6\] is MixedInteger for Synthesis.", adding the predicate's curvature when the offender is an atom. Displaying a report prints the normal form with each node's tag and this message beside the offender.
 
 ### Compile, evaluate and LaTeX
 
@@ -310,7 +300,7 @@ Tags are ordered Convex < Decomposable < MixedInteger < Nonconvex, and join is t
 1. `report = check(spec, Synthesis())`; unless `report.tag == Convex`, throw `NotDisciplinedError(report)`. A Convex root contains only `AllOf` nodes and atoms with absolute spans.
 2. Create `ρ = Convex.Variable()` and an empty constraint vector.
 3. For each atom with span \[a, b\] and signals S, the check times are T = {a, b} ∪ {t ∈ s.times : a < t < b, s ∈ S}, sorted and deduplicated. Every t in T must lie in every signal's time range, otherwise `ArgumentError` naming the signal and the time.
-4. For each t in T, add `ρ <= g(t)`, where g(t) = μ(s₁(t), …) or −μ(s₁(t), …) for a negated literal.
+4. For each t in T, add `ρ <= g(t)`, where g(t) = μ(s₁(t), …) (for a negated atom μ is `Negated`, so this is −μ).
 5. Return `(ρ, constraints)`.
 
 This is exact: between consecutive points of T every signal is affine in t, so a concave g is concave along each piece and its minimum lies at a point of T. `compile(spec, Falsification())` throws an error saying it is not implemented in version 1.
@@ -335,22 +325,22 @@ The extension adds `Latexify.latexify(φ::Formula)`, returning a `LaTeXString` o
 | Formula | LaTeX |
 | --- | --- |
 | `Holds(μ, s₁, s₂)` | `\mathrm{name}(s_1, s_2)`, with signal names and underscores escaped |
-| `Not(φ)` | `\neg φ` |
-| `And`, `Or` | `φ_1 \wedge φ_2`, `φ_1 \vee φ_2` |
-| `Implies(φ, ψ)` | `φ \rightarrow ψ` |
+| `¬φ` | `\neg φ` |
+| `φ ∧ ψ`, `φ ∨ ψ` | `φ_1 \wedge φ_2`, `φ_1 \vee φ_2` |
+| `φ → ψ` | `φ \rightarrow ψ` |
 | `Always(Between(a, b), φ)` | `\Box_{[a,b]}\, φ` |
 | `Eventually(Between(a, b), φ)` | `\Diamond_{[a,b]}\, φ` |
 | `Until(Between(a, b), φ, ψ)` | `φ \,\mathcal{U}_{[a,b]}\, ψ` |
 
-An operand that is `And`, `Or`, `Implies` or `Until` is wrapped in `\left( … \right)` whenever it sits under another operator. Numbers print in their shortest form, so 4.0 prints as 4.
+An operand that is a conjunction, disjunction, implication or `Until` is wrapped in `\left( … \right)` whenever it sits under another operator. Numbers print in their shortest form, so 4.0 prints as 4.
 
 ### Extension invariants and package layout
 
 These keep later features (discrete-time and Bézier signals, falsification, MILP) purely additive:
 
 1. **No grids in the tree.** Normal forms hold real-valued `Instant`s and `Span`s only; snapping to samples happens only inside signal- or back-end-specific code.
-2. **`compile` takes a back end.** The signature is `compile(spec, dir, backend = ConvexBackend())`. Each back end declares the highest tag it accepts for a direction, `accepts(backend, dir)::Tag`, and `compile` throws `NotDisciplinedError` when the spec's tag is higher. Version 1 defines only `ConvexBackend`.
-3. **One dispatched encoding function.** All signal- and back-end-specific work goes through `encode(atom, signals, ρ, dir, backend)`, which returns `(constraints, guarantee)`. Version 1 has one method: piecewise-linear signals, `ConvexBackend`, returning `Exact`.
+2. **Back ends arrive with the second one.** Version 1 has one back end, so `compile(spec, Synthesis())` builds its constraints directly. When MILP lands, `compile` gains a back-end argument, each back end declares the highest tag it accepts for a direction, and signal- and back-end-specific work moves behind one dispatched encoding function per atom.
+3. **Guarantees arrive with falsification.** Synthesis on piecewise-linear signals is always exact. Falsification over a window with a non-affine predicate checks only breakpoints, a necessary condition, so `compile(spec, Falsification())` will report how exact its answer is.
 4. **Reports are structs.** Callers read `Report` fields, never a bare tag.
 5. **Grounding is separate.** Expanding binders onto a time grid, `ground(nf, grid)`, will be its own pass, never part of `normal_form`.
 6. **Choice fixing is a named operation.** `fix_choices(nf, selection)` will return the tree with each `AnyOf` replaced by one chosen child and each `SomeTime` by its child at one chosen time. The name is reserved; it is implemented with the DCCP back end.
@@ -358,17 +348,19 @@ These keep later features (discrete-time and Bézier signals, falsification, MIL
 
 ```
 DisciplinedSTL.jl/
-  Project.toml                 # deps: Convex, LinearAlgebra; weakdeps: Latexify; julia ≥ 1.9
+  Project.toml                 # deps: Convex, AbstractTrees; weakdeps: Latexify; julia ≥ 1.9
   src/DisciplinedSTL.jl        # module, exports, includes
   src/time.jl                  # Between, Instant, Span
   src/signals.jl               # Signal, interpolation
   src/formulas.jl              # the eight formula types
-  src/normal_form.jl           # Literal, nodes, nf, simplification, show
+  src/normal_form.jl           # nodes, build, negate, simplify
   src/check.jl                 # curvature, tags, Report, NotDisciplinedError
-  src/compile.jl               # compile, encode
+  src/show.jl                  # printing of normal forms and reports
+  src/compile.jl               # compile
   src/evaluate.jl
   ext/DisciplinedSTLLatexifyExt.jl
-  test/runtests.jl             # one test file per source file; test deps: Test, Clarabel
+  test/runtests.jl             # one test file per source file; test deps: Test, Clarabel, Latexify, LinearAlgebra
+  docs/                        # Documenter.jl site: walkthrough and API reference
   examples/reach_and_hold.jl   # the API sketch example, runnable
 ```
 
@@ -401,9 +393,9 @@ H(μ) = Holds(μ, x)
 | 2 | `Eventually(Between(1, 3), H(above1))` | SomeTime τ₁ on \[1, 3\] → Atom above1(x) at τ₁ | 2 | MixedInteger | Convex |
 | 3 | `Always(Between(0, 2), Always(Between(1, 2), H(above1)))` | Atom above1(x) on \[1, 4\] | −1 | Convex | Decomposable |
 | 4 | `Always(Between(0, 2), Eventually(Between(0, 1), H(above1)))` | EveryTime τ₁ on \[0, 2\] → SomeTime τ₂ on \[τ₁, τ₁ + 1\] → Atom above1(x) at τ₂ | 0 | MixedInteger | Decomposable |
-| 5 | `Not(Always(Between(0, 4), H(above1)))` | SomeTime τ₁ on \[0, 4\] → Atom ¬above1(x) at τ₁ | 1 | MixedInteger | Convex |
+| 5 | `¬Always(Between(0, 4), H(above1))` | SomeTime τ₁ on \[0, 4\] → Atom ¬above1(x) at τ₁ | 1 | MixedInteger | Convex |
 | 6 | `Until(Between(1, 3), H(nonneg), H(above2))` | SomeTime τ₁ on \[1, 3\] → AllOf(Atom above2(x) at τ₁, Atom nonneg(x) on \[0, τ₁\]) | 0 | MixedInteger | MixedInteger |
-| 7 | `And([Always(Between(0, 1), H(above1)), Always(Between(1, 3), H(above1))])` | Atom above1(x) on \[0, 3\] (merged) | −1 | Convex | Decomposable |
+| 7 | `Always(Between(0, 1), H(above1)) ∧ Always(Between(1, 3), H(above1))` | Atom above1(x) on \[0, 3\] (merged) | −1 | Convex | Decomposable |
 | 8 | `H(outside)` | Atom outside(x) at 0 | −1 | Nonconvex | Convex |
 | 9 | `Always(Between(0.5, 2.5), H(above1))` | Atom above1(x) on \[0.5, 2.5\] | −0.5 | Convex | Decomposable |
 

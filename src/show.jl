@@ -22,14 +22,10 @@ treelines(n::Node) =
 Base.show(io::IO, ::MIME"text/plain", n::Node) = join(io, treelines(n), '\n')
 
 function Base.show(io::IO, ::MIME"text/plain", r::Report)
-    tag, lines, nodes =
-        tags(r.root, r.direction), treelines(r.root), collect(PreOrderDFS(r.root))
+    lines, nodes = treelines(r.root), collect(PreOrderDFS(r.root))
     width = maximum(textwidth, lines) + 3
-    marker(n) = n === r.offender ? "   ← " * r.message : ""
-    join(
-        io,
-        (rpad(l, width) * tagname(tag[n]) * marker(n) for (l, n) in zip(lines, nodes)),
-        '\n',
-    )
+    tagged(l, n) = rpad(l, width) * tagname(tag(n, r.direction))
+    marker(n) = n === r.offender ? "   ← " * message(r) : ""
+    join(io, (tagged(l, n) * marker(n) for (l, n) in zip(lines, nodes)), '\n')
 end
 Base.show(io::IO, r::Report) = show(io, MIME"text/plain"(), r)
