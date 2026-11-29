@@ -4,7 +4,7 @@ Curvature of a predicate in the signal values, as Convex.jl's vexity (`AffineVex
 """
 function curvature(h::Holds)
     placeholder(s) = Convex.Variable(size(s(first(s.times)))...)   # shaped like a value of s
-    out = h.μ((placeholder(s) for s in h.signals)...)
+    out = apply(h, placeholder)
     out isa Real && return Convex.ConstVexity()
     out isa Convex.AbstractExpr && size(out) == (1, 1) ||
         throw(ArgumentError("predicate $(nameof(h.μ)) must return a scalar"))

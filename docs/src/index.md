@@ -15,23 +15,31 @@ Robustness is nested min and max of predicate values, so Convex.jl's DCP rules a
 | Predicate μ(x) ≥ 0 | μ(x(t)) | μ's own (affine, concave, convex) |
 | `∧`, `Always` | a min | concave when every part is concave or affine |
 | `∨`, `Eventually` over a window | a max | convex when every part is convex or affine |
-| Any operator over `Between(t, t)` | a time shift | unchanged |
+| `At(t, φ)`, or any operator over a window `t, t` | a time shift | unchanged |
 
 Concave robustness can be maximised (synthesis), convex robustness minimised (falsification).
 
 ## Walkthrough
 
-Signals are piecewise linear. Their values are numbers (recorded data) or a Convex.jl expression
-(a decision variable): a vector for a scalar signal, or a p × K matrix for a signal in ℝᵖ.
-`Signal` interpolates linearly between samples (continuous time); `Sampled` is discrete time,
-where only the samples count. Predicates are plain Julia functions of the signal values. Formulas are combined
-with `∧`, `∨`, `¬` and `→` (typed `\wedge`, `\vee`, `\neg`, `\to`).
+A signal's values are numbers (recorded data) or a Convex.jl expression (a decision variable):
+a vector for a scalar signal, or a p × K matrix for a signal in ℝᵖ. `Signal` interpolates
+linearly between samples (continuous time); `Sampled` is discrete time, where only the samples
+count.
+
+A predicate is a plain Julia function of signal values, and applying it to a signal with a dot,
+`μ.(x)`, gives the formula μ(x(t)) ≥ 0. Further arguments are passed as they are, so a
+predicate's parameters are arguments too: `above.(x, 1)`. Temporal operators take a window of
+times after now, `Always(a, b, φ)`, `Eventually(a, b, φ)`, `Until(a, b, φ, ψ)`, or a single time,
+`At(t, φ)`. Formulas are combined with `∧`, `∨`, `¬` and `→` (typed `\wedge`, `\vee`, `\neg`,
+`\to`), and are plain values, so subformulas can be named.
 
 ```@example tour
 using DisciplinedSTL
 x = Signal(0:4, [0, 1, 3, 2, 0]; name = :x)   # a scalar signal
-above1(x) = x - 1
-spec = Always(Between(0, 2), Holds(above1, x)) ∧ Eventually(Between(1, 3), Holds(above1, x))
+above(x, level) = x - level
+stays_up = Always(0, 2, above.(x, 1))
+gets_up = Eventually(1, 3, above.(x, 1))
+spec = stays_up ∧ gets_up
 normal_form(spec)
 ```
 
@@ -57,21 +65,58 @@ own dynamics and costs, with any solver Convex.jl supports:
 ```julia
 using DisciplinedSTL, Convex, Clarabel, LinearAlgebra
 
-P, U = Variable(2, 21), Variable(2, 20)
-pos = Signal(0:0.5:10, P; name = :pos)
+pos = Signal(0:0.5:10; dims = 2, name = :pos)   # its values: a new 2 × 21 variable
+acc = Sampled(0:0.5:9.5; dims = 2, name = :acc)   # held over each step
 stay_left(p) = 9 - p[1]
 near_goal(p) = 1 - norm(p - [8, 8], Inf)
-spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Always(Between(6, 6), Holds(near_goal, pos))
+spec = Always(0, 10, stay_left.(pos)) ∧ At(6, near_goal.(pos))
 
 ρ = robustness(spec)   # concave
+P, U = pos.values, acc.values   # their samples, one per column
 dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k = 1:20]
-problem = maximize(ρ, [dynamics; P[:, 1] == [0, 0]; norm(vec(U), Inf) <= 2])
+problem = maximize(ρ, [dynamics; pos(0) == [0, 0]; norm(vec(U), Inf) <= 2])
 solve!(problem, Clarabel.Optimizer)
 problem.optval        # robustness of the solution; evaluate(ρ) gives the same
 ```
 
 To falsify a spec whose robustness is convex, `minimize(robustness(spec), constraints)` instead:
 a negative optimum is a trajectory that violates it.
+
+## Choices: specs that are neither
+
+Most specs mix requirements with alternatives, such as reaching a goal at some time while always
+avoiding an obstacle, written as the `∨` of the half-planes outside it. Their robustness is a
+max under a min, neither concave nor convex. Each max is a *choice* of one option. Give
+`robustness` a big-M constant and it makes each choice with binary weights, and any
+mixed-integer solver maximises the result:
+
+```julia
+using HiGHS
+problem = maximize(robustness(spec; M = 1000), constraints)
+solve!(problem, HiGHS.Optimizer)                     # exact: Gurobi, SCIP; Pajarito if conic
+solve!(problem, ConvexConcave(Clarabel.Optimizer))   # local: any convex solver; scales further
+```
+
+A mixed-integer solver finds the best solution by branch and bound. `ConvexConcave` solves the
+relaxation, then repeatedly fixes each choice to its best option and re-solves: one convex solve
+per step, but it can stop at a local best. `M` must exceed how far any option's robustness can fall
+below the chosen one's. Such robustness only maximises, so to falsify a spec, maximise the
+robustness of its negation. Afterwards `evaluate(ρ)` is the true robustness of the solution.
+`examples/stlpy.jl` solves stlpy-style benchmarks (reach-avoid, either-or, narrow passage,
+multi-target, a door puzzle) this way.
+
+Formulas built by code, such as being inside a rectangle, are ordinary functions, and many
+formulas join at once with `∧(φs...)` or `∨(φs...)`:
+
+```julia
+right_of(p, x) = p[1] - x;  left_of(p, x) = x - p[1]
+above(p, y) = p[2] - y;     below(p, y) = y - p[2]
+inside(pos, (x0, x1, y0, y1)) =
+    ∧(right_of.(pos, x0), left_of.(pos, x1), above.(pos, y0), below.(pos, y1))
+```
+
+Make predicates named functions with their parameters as arguments, as here, rather than
+closures: the normal form then prints each atom as its call, such as `right_of(pos, 7)`.
 
 !!! note
     Write a one-dimensional signal as a scalar signal (a vector of values, e.g. `Variable(K)`)

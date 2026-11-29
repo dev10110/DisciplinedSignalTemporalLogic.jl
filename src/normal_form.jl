@@ -139,7 +139,7 @@ ReleaseNode, and each predicate μ turned into −μ. An atom over an interval m
 it, so its negation is −μ at some time in it.
 """
 function negate(n::Atom)::Node
-    negated = Holds(Negated(n.holds.μ), n.holds.signals)
+    negated = Holds(Negated(n.holds.μ), n.holds.args)
     n.interval.a == n.interval.b && return Atom(negated, n.interval)
     negated_now = Atom(negated, Between(0, 0))
     AtSomeTime(negated_now, n.interval)

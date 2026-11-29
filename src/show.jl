@@ -33,13 +33,21 @@ end
 
 AbstractTrees.printnode(io::IO, p::Printed) = print(io, label(p.node, p.depth))
 
-"""A node's line in the tree drawing, at `depth`."""
-function label(n::Atom, depth::Int)
-    signals = join((s.name for s in n.holds.signals), ", ")
-    "Atom $(nameof(n.holds.μ))($signals) $(interval_name(n.interval, depth))"
+"""An argument of a predicate as printed: a signal by its name, anything else as it is."""
+arg_name(a) = a isa AbstractSignal ? string(a.name) : repr(a)
+
+# A predicate prints as its call, e.g. right_of(pos, 7), with ¬ before it when negated.
+function Base.show(io::IO, h::Holds)
+    negation = h.μ isa Negated ? "¬" : ""
+    print(io, negation, nameof(h.μ), "(", join(arg_name.(h.args), ", "), ")")
 end
-label(n::Union{AtSomeTime,AtAllTimes}, depth::Int) =
-    "$(nameof(typeof(n))) $(τ_name(depth + 1)) $(interval_name(n.window, depth))"
+
+"""A node's line in the tree drawing, at `depth`."""
+label(n::Atom, depth::Int) = "Atom $(n.holds) $(interval_name(n.interval, depth))"
+label(
+    n::Union{AtSomeTime,AtAllTimes},
+    depth::Int,
+) = "$(nameof(typeof(n))) $(τ_name(depth + 1)) $(interval_name(n.window, depth))"
 function label(n::Union{UntilNode,ReleaseNode}, depth::Int)
     switch = "$(τ_name(depth + 1)) $(interval_name(n.window, depth))"
     before = "$(τ_name(depth + 2)) on [$(time_name(n.window.a, depth)), $(τ_name(depth + 1))]"
@@ -60,6 +68,3 @@ function Base.show(io::IO, ::MIME"text/plain", root::Node)
     name(n) = chopsuffix(string(nameof(typeof(curvature(n)))), "Vexity")
     join(io, (rpad(l, width) * name(n) for (l, n) in zip(lines, nodes)), '\n')
 end
-
-# A negated predicate is named after the predicate it negates.
-Base.nameof(n::Negated) = Symbol("¬", nameof(n.μ))

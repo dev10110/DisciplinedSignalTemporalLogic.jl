@@ -1,7 +1,7 @@
 module DisciplinedSTLLatexifyExt
 
 using DisciplinedSTL:
-    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between
+    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between, arg_name
 import Latexify
 
 esc(s) = replace(string(s), "_" => "\\_")
@@ -11,8 +11,7 @@ function op(φ)   # an operand: compound formulas are wrapped in parentheses
     "\\left( $(tex(φ)) \\right)"
 end
 
-tex(φ::Holds) =
-    "\\mathrm{$(esc(nameof(φ.μ)))}(" * join((esc(s.name) for s in φ.signals), ", ") * ")"
+tex(φ::Holds) = "\\mathrm{$(esc(nameof(φ.μ)))}(" * join(esc.(arg_name.(φ.args)), ", ") * ")"
 tex(φ::Not) = "\\neg " * op(φ.arg)
 tex(φ::And) = join(op.(φ.args), " \\wedge ")
 tex(φ::Or) = join(op.(φ.args), " \\vee ")
