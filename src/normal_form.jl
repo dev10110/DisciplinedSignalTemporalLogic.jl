@@ -36,9 +36,9 @@ end
 """
     UntilNode(lhs, rhs, window)
 
-ψ holds at some switch time s in `window`, and φ holds at every time from the window's start up
-to s. `rhs` is ψ's tree, relative to s; `lhs` is φ's tree, relative to each time before s. This
-is φ U ψ from the window's start; robustness takes the best s.
+`lhs` until `rhs`, from the window's start: `rhs` holds at some switch time s in `window`, and
+`lhs` holds at every time from the window's start up to s. Times in `rhs` are relative to s, and
+times in `lhs` to each time before s. Robustness takes the best s.
 """
 struct UntilNode <: Node
     lhs::Node
@@ -49,9 +49,9 @@ end
 """
     ReleaseNode(lhs, rhs, window)
 
-The negation of an `UntilNode`, with `lhs` ¬φ's tree and `rhs` ¬ψ's: at every switch time s in
-`window`, ¬ψ holds at s or ¬φ holds at some time from the window's start up to s. Robustness
-takes the worst s.
+The dual of an `UntilNode`: at every switch time s in `window`, `rhs` holds at s or `lhs` holds
+at some time from the window's start up to s. Negating `UntilNode(lhs, rhs, window)` gives
+`ReleaseNode(¬lhs, ¬rhs, window)`, and the reverse. Robustness takes the worst s.
 """
 struct ReleaseNode <: Node
     lhs::Node
@@ -102,17 +102,17 @@ function _normal_form(φ::Eventually, offset::Real)::Node
     AtSomeTime(child, window)
 end
 
-# φ U[a,b] ψ: ψ holds at some switch time s in [a, b], and φ at all times from now up to s.
-# Whatever s is, φ must hold from now to the window's start, a: that part is G[0,a] φ, an
-# ordinary always. The rest, ψ at s and φ from a up to s, is an `UntilNode`.
+# lhs U[a,b] rhs: rhs holds at some switch time s in [a, b], and lhs at all times from now up to
+# s. Whatever s is, lhs must hold from now to the window's start, a: that part is G[0,a] lhs, an
+# ordinary always. The rest, rhs at s and lhs from a up to s, is an `UntilNode`.
 function _normal_form(φ::Until, offset::Real)::Node
     a, b = φ.when.a, φ.when.b
-    if a == b   # a single switch time: G[0,a] φ ∧ F[a,a] ψ
+    if a == b   # a single switch time: G[0,a] lhs ∧ F[a,a] rhs
         single_switch = Always(Between(0, a), φ.lhs) ∧ Eventually(φ.when, φ.rhs)
         return _normal_form(single_switch, offset)
     end
-    lhs = _normal_form(φ.lhs, 0)                         # φ, at each time before the switch
-    rhs = _normal_form(φ.rhs, 0)                         # ψ, at the switch
+    lhs = _normal_form(φ.lhs, 0)                         # at each time before the switch
+    rhs = _normal_form(φ.rhs, 0)                         # at the switch
     from_window_start = UntilNode(lhs, rhs, offset + φ.when)
     a == 0 && return from_window_start
     before_window = _normal_form(Always(Between(0, a), φ.lhs), offset)

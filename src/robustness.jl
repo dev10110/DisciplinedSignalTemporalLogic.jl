@@ -34,24 +34,24 @@ robustness(n::AtAllTimes, now::Real, signals) =
 robustness(n::AtSomeTime, now::Real, signals) =
     maximum(τ -> robustness(n.child, τ, signals), times(n.window, now, signals))
 
-# Until: the best switch time s, where ψ holds at s and φ at all times from the window's start to s.
+# Until: the best switch time s, where rhs holds at s and lhs at all times from the window's start to s.
 function robustness(n::UntilNode, now::Real, signals)
     function at_switch(s)
-        ψ_at_s = robustness(n.rhs, s, signals)
+        rhs_at_s = robustness(n.rhs, s, signals)
         before_s = Between(n.window.a, max(n.window.a, s - now))   # max: guard against rounding
-        φ_before_s = robustness(at_all_times(n.lhs, before_s), now, signals)
-        min(ψ_at_s, φ_before_s)
+        lhs_before_s = robustness(at_all_times(n.lhs, before_s), now, signals)
+        min(rhs_at_s, lhs_before_s)
     end
     maximum(at_switch, times(n.window, now, signals))
 end
 
-# Release: at every switch time s, ψ holds at s or φ at some time from the window's start to s.
+# Release: at every switch time s, rhs holds at s or lhs at some time from the window's start to s.
 function robustness(n::ReleaseNode, now::Real, signals)
     function at_switch(s)
-        ψ_at_s = robustness(n.rhs, s, signals)
+        rhs_at_s = robustness(n.rhs, s, signals)
         before_s = Between(n.window.a, max(n.window.a, s - now))
-        φ_before_s = robustness(AtSomeTime(n.lhs, before_s), now, signals)
-        max(ψ_at_s, φ_before_s)
+        lhs_before_s = robustness(AtSomeTime(n.lhs, before_s), now, signals)
+        max(rhs_at_s, lhs_before_s)
     end
     minimum(at_switch, times(n.window, now, signals))
 end
