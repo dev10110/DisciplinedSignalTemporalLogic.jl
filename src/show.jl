@@ -2,7 +2,8 @@
 # and of `NotDisciplinedError`.
 
 AbstractTrees.children(n::Node) = children(n)
-AbstractTrees.printnode(io::IO, n::Atom) = print(io, "Atom ", label(n.holds), " ", n.when)
+AbstractTrees.printnode(io::IO, n::Atom) =
+    print(io, "Atom ", describe(n.holds), " ", n.when)
 AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
     print(io, nameof(typeof(n)), " τ", subscript(n.anchor), " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
@@ -40,8 +41,11 @@ function Base.showerror(io::IO, e::NotDisciplinedError)
 end
 
 """How a subformula is named in messages, e.g. "Eventually over [2, 6]"."""
-describe(φ::Holds) = label(φ)
+describe(φ::Holds) = "$(nameof(φ.μ))(" * join((s.name for s in φ.signals), ", ") * ")"
 describe(φ::Not) = "Not " * describe(φ.arg)
 describe(φ::Formula) =
     string(nameof(typeof(φ))) *
     (hasproperty(φ, :when) ? " over [$(fmt(φ.when.a)), $(fmt(φ.when.b))]" : "")
+
+# A negated predicate is named after the predicate it negates.
+Base.nameof(n::Negated) = Symbol("¬", nameof(n.μ))

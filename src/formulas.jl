@@ -35,12 +35,10 @@ end
 
 """
 `φ ∧ ψ`, `φ ∨ ψ`, `¬φ`, `φ → ψ`: the logical connectives (typed `\\wedge`, `\\vee`, `\\neg`, `\\to`).
-Chains like `a ∧ b ∧ c` build one flat conjunction; for a list, use `reduce(∧, φs)`.
+They nest as written: `a ∧ b ∧ c` is `(a ∧ b) ∧ c`. For a list, use `reduce(∧, φs)`.
 """
 ∧(φ::Formula, ψ::Formula) = And([φ, ψ])
 ∨(φ::Formula, ψ::Formula) = Or([φ, ψ])
-∧(φ::And, ψ::Formula) = And([φ.args; ψ])   # ∧ is left-associative: a ∧ b ∧ c is (a ∧ b) ∧ c
-∨(φ::Or, ψ::Formula) = Or([φ.args; ψ])
 ¬(φ::Formula) = Not(φ)
 →(φ::Formula, ψ::Formula) = Implies(φ, ψ)
 
@@ -53,6 +51,3 @@ struct Negated <: Function
 end
 Negated(n::Negated) = n.μ   # −(−μ) is μ
 (n::Negated)(states...) = -n.μ(states...)
-
-Base.nameof(n::Negated) = Symbol("¬", nameof(n.μ))
-label(h::Holds) = "$(nameof(h.μ))(" * join((s.name for s in h.signals), ", ") * ")"

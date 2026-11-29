@@ -176,7 +176,7 @@ Version 1 builds the whole front end, the convex synthesis back end, numeric eva
 | Signal names | `Signal(times, values; name = :x)`. Names are used only for printing and LaTeX. |
 | Predicate names | `nameof(μ)`, so predicates should be named functions (a lambda prints with its generated name); a negated predicate prints as ¬name. |
 | Julia version | 1.9 or later, for package extensions. |
-| Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains such as `a ∧ b ∧ c` build one flat conjunction. |
+| Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains nest as written, `a ∧ b ∧ c` being `(a ∧ b) ∧ c`, so LaTeX shows the grouping; the normal form flattens them. |
 | Predicate requirements | Predicates must also accept plain numeric vectors and return a number (needed by evaluate), and should be written as generic, differentiable Julia code, e.g. using LinearAlgebra's norm, so a later DCCP back end can linearise them with ForwardDiff. Version 1 tests the first requirement; the second is documented. |
 | Non-convex regions | Write obstacle avoidance as a `∨` of affine Holds (one half-space per face), not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. The `∨` form is MixedInteger, which a MILP back end handles exactly; the single convex predicate is Nonconvex and only DCCP could use it. |
 
