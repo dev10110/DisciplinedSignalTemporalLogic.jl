@@ -7,10 +7,9 @@ module DisciplinedSTL
 
 import AbstractTrees, Convex
 using AbstractTrees: PreOrderDFS, print_tree
-using Convex: evaluate
 
 export Between, Signal, Holds, Always, Eventually, Until, ∧, ∨, ¬, →
-export normal_form, robustness, evaluate
+export normal_form, robustness
 
 include("time.jl")
 include("signals.jl")

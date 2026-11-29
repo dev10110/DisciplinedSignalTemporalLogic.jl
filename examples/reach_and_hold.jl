@@ -18,5 +18,5 @@ dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k = 1:20]
 problem = maximize(ρ, [dynamics; P[:, 1] == [0, 0]; norm(vec(U), Inf) <= 2])
 solve!(problem, Clarabel.Optimizer; silent = true)
 
-value = evaluate(spec)   # robustness of the solved signals; matches the optimum
-println("optimum = $(problem.optval), evaluate(spec) = $value")
+value = evaluate(ρ)   # Convex.jl reads the solved robustness; matches the optimum
+println("optimum = $(problem.optval), robustness of the solution = $value")

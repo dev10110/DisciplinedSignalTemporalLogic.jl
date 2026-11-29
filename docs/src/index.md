@@ -22,13 +22,13 @@ Concave robustness can be maximised (synthesis), convex robustness minimised (fa
 ## Walkthrough
 
 Signals are piecewise linear. Their values are numbers (recorded data) or a Convex.jl expression
-(a decision variable). Predicates are plain Julia functions of the signal values. Formulas are combined
+(a decision variable): a vector for a scalar signal, or a p × K matrix for a signal in ℝᵖ. Predicates are plain Julia functions of the signal values. Formulas are combined
 with `∧`, `∨`, `¬` and `→` (typed `\wedge`, `\vee`, `\neg`, `\to`).
 
 ```@example tour
 using DisciplinedSTL
-x = Signal(0:4, [0 1 3 2 0]; name = :x)
-above1(p) = p[1] - 1
+x = Signal(0:4, [0, 1, 3, 2, 0]; name = :x)   # a scalar signal
+above1(x) = x - 1
 spec = Always(Between(0, 2), Holds(above1, x)) ∧ Eventually(Between(1, 3), Holds(above1, x))
 normal_form(spec)
 ```
@@ -50,8 +50,7 @@ latexify(spec)
 ## Synthesis and falsification with Convex.jl
 
 `robustness(spec)` is a Convex.jl expression in the signals' variables. Maximise it alongside your
-own dynamics and costs, with any solver Convex.jl supports; `evaluate(spec)` reads the robustness
-of the solved signals:
+own dynamics and costs, with any solver Convex.jl supports:
 
 ```julia
 using DisciplinedSTL, Convex, Clarabel, LinearAlgebra
@@ -66,8 +65,14 @@ spec = Always(Between(0, 10), Holds(stay_left, pos)) ∧ Always(Between(6, 6), H
 dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k = 1:20]
 problem = maximize(ρ, [dynamics; P[:, 1] == [0, 0]; norm(vec(U), Inf) <= 2])
 solve!(problem, Clarabel.Optimizer)
-evaluate(spec) ≈ problem.optval   # true
+problem.optval        # robustness of the solution; evaluate(ρ) gives the same
 ```
 
 To falsify a spec whose robustness is convex, `minimize(robustness(spec), constraints)` instead:
 a negative optimum is a trajectory that violates it.
+
+!!! note
+    Write a one-dimensional signal as a scalar signal (a vector of values, e.g. `Variable(K)`)
+    and its predicates on the scalar, `x - 1` rather than `p[1] - 1`. Convex.jl's `evaluate`
+    currently fails on an expression that indexes a one-element value, such as `p[1]` on a
+    1 × K signal, so `evaluate(ρ)` would throw there (`problem.optval` still works).

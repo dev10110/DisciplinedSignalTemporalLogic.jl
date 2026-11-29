@@ -44,13 +44,13 @@ Three short passes, each a pure function.
 
 1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `EveryTime` and `SomeTime`, and `Until` becomes a `SomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, EveryTime ↔ SomeTime, μ → −μ), so negations end up on predicates. Robustness is unchanged.
 2. **Simplify:** distribute and fold, so nested windows become single atoms. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
-3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over its check times) or max (`AnyOf`, `SomeTime`) of the children, with Convex.jl's `minimum` and `maximum`. Binders range over the check grid, the breakpoints of the signals.
+3. **Robustness:** walk the tree, taking the min (`AllOf`, `EveryTime`, an atom over its check times) or max (`AnyOf`, `SomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the check grid, the breakpoints of the signals.
 
 The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r guarantees satisfaction with margin r), alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
 
 ## API sketch
 
-The whole public surface is one time type, signals, `Holds` and three temporal operators, the connectives `∧ ∨ ¬ →`, `normal_form`, `robustness`, `evaluate`, and a `latexify` recipe.
+The whole public surface is one time type, signals, `Holds` and three temporal operators, the connectives `∧ ∨ ¬ →`, `normal_form`, `robustness`, and a `latexify` recipe.
 
 ```julia
 # What users write. Internal types (Instant, Span, Negated, the five node types) are defined in
@@ -65,7 +65,6 @@ Always(Between(a, b), φ); Eventually(Between(a, b), φ); Until(Between(a, b), �
 
 normal_form(spec)                      # the normalised tree, with each node's curvature
 robustness(spec)                       # a Convex.jl expression (a number on recorded data)
-evaluate(spec)                         # numeric robustness of solved or recorded signals
 latexify(spec)                         # with Latexify loaded
 ```
 
@@ -89,12 +88,12 @@ dynamics = [P[:, k+1] == P[:, k] + 0.5 * U[:, k] for k in 1:20]
 problem = maximize(ρ, [dynamics; P[:, 1] == [0, 0]; norm(vec(U), Inf) <= 2])
 solve!(problem, Clarabel.Optimizer)
 
-evaluate(spec)   # numeric robustness of the solved signals; matches problem.optval
+problem.optval   # the robustness of the solution; evaluate(ρ) reads the same value
 ```
 
 `robustness(spec)` finds the signals through the formula, the way a Convex.jl problem finds its variables. Minimising a concave robustness, or maximising a convex one, is refused by Convex.jl like any other non-DCP problem.
 
-`evaluate(spec)` computes robustness numerically by the same walk, reading the solved values out of the signals (on recorded data the signals simply hold numbers). Comparing it with the optimum checks the formulation, nested time included.
+Reading values back is plain Convex.jl: `solve!` returns the problem, `problem.optval` is the robustness at the optimum, and `evaluate(P)` the solved trajectory. On recorded data the signals hold numbers, so `robustness(spec)` is itself a number.
 
 The normal form is visible from the first line of user code, with the curvature of each node's robustness, so it shows where convexity is lost:
 
@@ -135,7 +134,7 @@ Two rules keep this exact:
 - Window endpoints need not be breakpoints: they are added to the check times and the signals are interpolated there, which keeps every piece between check times affine.
 - The guarantee covers the interpolated signal. Whether that matches the physical system depends on how the user writes the dynamics, which is outside the library.
 
-A `Signal` is a function of time into ℝᵖ: breakpoint times plus values, where the values are any Convex.jl expression (a variable, or an affine expression of inputs) or plain numbers for recorded data. Each signal has its own p and its own grid. A predicate applied to several signals is checked at the union of their breakpoints; every signal is affine on each piece of the merged grid, so exactness carries over. A second representation later (Bézier splines, for smoothness) would be another type with its own value at a time and its own check times for an atom over a window.
+A `Signal` is a function of time into ℝ or ℝᵖ: breakpoint times plus values (a vector for a scalar signal, a p × K matrix otherwise), where the values are any Convex.jl expression (a variable, or an affine expression of inputs) or plain numbers for recorded data. Each signal has its own p and its own grid. A predicate applied to several signals is checked at the union of their breakpoints; every signal is affine on each piece of the merged grid, so exactness carries over. A second representation later (Bézier splines, for smoothness) would be another type with its own value at a time and its own check times for an atom over a window.
 
 ## Implementation spec for version 1
 
@@ -151,7 +150,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 | All STL operators, including `∨`, `→`, `Until` | Unbounded windows, past-time operators |
 | `normal_form`, with negation normal form and folding | Grounding binders into finite `AnyOf`/`AllOf` |
 | `robustness(spec)` as a Convex.jl expression, curvature per node | Certificates, MILP, GCS or DCCP back ends |
-| `evaluate(spec)` | A simplify pass beyond the rules below |
+| `robustness` on recorded data (a number) | A simplify pass beyond the rules below |
 | `latexify` for formulas, via a package extension | LaTeX for normal forms |
 
 ### Decisions
@@ -168,7 +167,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 | Predicate names | `nameof(μ)`, so predicates should be named functions (a lambda prints with its generated name); a negated predicate prints as ¬name. |
 | Julia version | 1.9 or later, for package extensions. |
 | Connectives | Written only as operators `∧ ∨ ¬ →`; `And`, `Or`, `Not` and `Implies` are internal types. Chains nest as written, `a ∧ b ∧ c` being `(a ∧ b) ∧ c`, and both LaTeX and the normal form show the grouping. |
-| Predicate requirements | Predicates must also accept plain numeric vectors and return a number (needed by evaluate), and should be written as generic, differentiable Julia code, e.g. using LinearAlgebra's norm, so a later DCCP back end can linearise them with ForwardDiff. Version 1 tests the first requirement; the second is documented. |
+| Predicate requirements | Predicates must also accept plain numeric vectors and return a number (for robustness on recorded data), and should be written as generic, differentiable Julia code, e.g. using LinearAlgebra's norm, so a later DCCP back end can linearise them with ForwardDiff. Version 1 tests the first requirement; the second is documented. |
 | Non-convex regions | Write obstacle avoidance as a `∨` of affine Holds (one half-space per face), not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. Under a requirement held over time the `∨` form needs a discrete choice, which a MILP back end handles exactly; the single convex predicate cannot be maximised at all and only DCCP could use it. |
 
 ### Data structures
@@ -197,10 +196,10 @@ checktimes(span, env, grid)   # endpoints of span (env[k] is τₖ's value) plus
 struct Signal{E}
     name::Symbol
     times::Vector{Float64}   # strictly increasing, length ≥ 2
-    values::E                # p × length(times): Convex.AbstractExpr or AbstractMatrix{<:Real}
-end
-Signal(times, values; name::Symbol = :x)   # validates; a vector of values becomes 1 × K
-(s::Signal)(t::Real)                       # linear interpolation; ArgumentError outside the time range
+    values::E                # a K-vector (scalar signal) or p × K matrix (signal in ℝᵖ), K = length(times):
+end                          # numbers, or a Convex.jl expression such as Variable(K) or Variable(p, K)
+Signal(times, values; name::Symbol = :x)   # validates the count of values
+(s::Signal)(t::Real)                       # linear interpolation: a scalar or a p-vector; ArgumentError outside the time range
 
 # formulas.jl
 abstract type Formula end
@@ -229,10 +228,9 @@ curvature(n::Node)     # the vexity of the node's robustness, by DCP rules for m
 
 # robustness.jl
 robustness(spec)       # Convex.jl expression, or a number on recorded data
-evaluate(spec)         # a method of Convex.evaluate: robustness with solved values read out
 ```
 
-Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `normal_form`, `robustness` and `evaluate`; everything else, including `curvature`, is used qualified.
+Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `normal_form` and `robustness`; everything else, including `curvature`, is used qualified.
 
 ### Normalisation rules
 
@@ -279,22 +277,22 @@ A node's curvature is that of its robustness, by the DCP rules for min and max:
 
 These are Convex.jl's own values and match what it reports for `robustness(spec)`, so the printed tree (which drops the `Vexity` suffix, e.g. `Concave`) explains Convex.jl's verdict node by node.
 
-### Robustness, evaluate and LaTeX
+### Robustness and LaTeX
 
 **`robustness(spec)`**
 
-Let T\* be the sorted union of all breakpoints of all signals in the spec. Robustness is computed on the normal form, with an environment mapping anchors to times, and with Convex.jl's `minimum` and `maximum` (a single value is kept as is, so an affine term stays affine):
+Let T\* be the sorted union of all breakpoints of all signals in the spec. Robustness is computed on the normal form, with an environment mapping anchors to times, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
 
 | Node | Robustness |
 | --- | --- |
-| `Atom` over \[lo, hi\] | min over t ∈ (T\* ∩ \[lo, hi\]) ∪ {lo, hi} of μ(s₁(t), …) |
+| `Atom` over \[lo, hi\] | min over t ∈ (T\* ∩ \[lo, hi\]) ∪ {lo, hi} of the predicate's value μ(s₁(t), …) |
 | `AllOf` / `AnyOf` | min / max of the children |
 | `SomeTime` over W | max over τ ∈ (T\* ∩ W) ∪ {W.lo, W.hi} of the child, with τ bound |
 | `EveryTime` over W | min over the same set |
 
 Concave robustness is exact: between consecutive check times every signal is affine in t, so a concave predicate is smallest at a check time. Otherwise quantified times are restricted to the grid: when minimising a max over a window (falsifying an eventually), this is exact for affine predicates (an affine function of t is largest at a check time) and a lower bound otherwise. Times outside a signal's range raise `ArgumentError`.
 
-**`evaluate(spec)`** is the same walk with each signal value s(t) read as numbers: Convex.jl values with `Convex.evaluate` (so after a solve), numeric values directly. It is a method of `Convex.evaluate`, so it does not clash with Convex.jl's. (Calling `Convex.evaluate` on the robustness expression itself trips a Convex.jl bug with indexing into 1×1 expressions, which predicates such as `p[1]` produce.)
+There is no separate `evaluate`: the library does not extend Convex.jl's. After a solve, `problem.optval` is the robustness of the solution, and `Convex.evaluate(robustness(spec))` reads it too, except where Convex.jl 0.16 fails on an expression that indexes a one-element value (a predicate such as `p[1]` on a 1 × K signal); written as a scalar signal, with predicates on the scalar, a one-dimensional signal avoids this.
 
 **LaTeX**
 
@@ -331,7 +329,7 @@ DisciplinedSTL.jl/
   src/formulas.jl              # formula types, connectives, Negated
   src/normal_form.jl           # nodes, build, negate, simplify
   src/curvature.jl             # curvature of predicates and nodes
-  src/robustness.jl            # robustness, evaluate
+  src/robustness.jl            # robustness
   src/show.jl                  # printing of normal forms
   ext/DisciplinedSTLLatexifyExt.jl
   test/runtests.jl             # one test file per source file; test deps: Test, Clarabel, Latexify, LinearAlgebra
@@ -355,11 +353,11 @@ Specs with a choice under a requirement, such as G\[0,10\] F\[0,2\] μ or obstac
 All examples use one scalar signal and three affine predicates, so every value below can be checked by hand:
 
 ```julia
-x = Signal(0:4, [0 1 3 2 0]; name = :x)   # x(0..4) = 0, 1, 3, 2, 0
-above1(p) = p[1] - 1
-above2(p) = p[1] - 2
-nonneg(p) = p[1]
-outside(p) = abs(p[1]) - 1                 # convex, not concave
+x = Signal(0:4, [0, 1, 3, 2, 0]; name = :x)   # a scalar signal: x(0..4) = 0, 1, 3, 2, 0
+above1(x) = x - 1
+above2(x) = x - 2
+nonneg(x) = x
+outside(x) = abs(x) - 1                         # convex, not concave
 H(μ) = Holds(μ, x)
 ```
 
@@ -379,8 +377,8 @@ Concave robustness can be maximised (synthesis) and convex robustness minimised 
 
 Required tests beyond the table:
 
-- **Solving agrees with evaluate.** For the concave and convex examples, rebuild x with `X = Convex.Variable(1, 5)`, add `X == [0 1 3 2 0]`, maximise (concave) or minimise (convex) `robustness(spec)` with Clarabel, and check that the optimum and `evaluate(spec)` both match the table within 1e-6. Example 4's robustness is not DCP.
-- **The design-doc example runs.** `examples/reach_and_hold.jl` solves, gives a positive optimum, and `evaluate(spec)` matches it.
+- **Solving agrees with the table.** For the concave and convex examples, rebuild x with `X = Convex.Variable(5)`, add `X == [0, 1, 3, 2, 0]`, maximise (concave) or minimise (convex) `robustness(spec)` with Clarabel, and check that the optimum and `evaluate` of the expression match the table within 1e-6. Example 4's robustness is not DCP.
+- **The design-doc example runs.** `examples/reach_and_hold.jl` solves, gives a positive optimum, and `evaluate(ρ)` matches it.
 - **Errors.** `Between(2, 1)` and `Between(-1, 1)` throw `ArgumentError`; `Always(Between(0, 5), H(above1))` throws `ArgumentError` on robustness (outside x's range).
 - **LaTeX.** `latexify(spec)` for example 1 is `L"$\Box_{[0,4]}\,\mathrm{above1}(x)$"`, and for example 6 it is `L"$\mathrm{nonneg}(x) \,\mathcal{U}_{[1,3]}\, \mathrm{above2}(x)$"`.
 - **Printing.** `normal_form` output for examples 2, 4 and 6 matches the table's text, one node per line.

@@ -5,11 +5,11 @@ const CONCAVE, CONVEX, NOTDCP =
     Convex.ConcaveVexity(), Convex.ConvexVexity(), Convex.NotDcp()
 
 # The design doc's worked examples: one scalar signal, hand-checkable values.
-x = Signal(0:4, [0 1 3 2 0]; name = :x)   # x(0..4) = 0, 1, 3, 2, 0
-above1(p) = p[1] - 1
-above2(p) = p[1] - 2
-nonneg(p) = p[1]
-outside(p) = abs(p[1]) - 1                 # convex, not concave
+x = Signal(0:4, [0, 1, 3, 2, 0]; name = :x)   # a scalar signal: x(0..4) = 0, 1, 3, 2, 0
+above1(x) = x - 1
+above2(x) = x - 2
+nonneg(x) = x
+outside(x) = abs(x) - 1                         # convex, not concave
 H(μ, s = x) = Holds(μ, s)
 
 # (spec, normal form, robustness, curvature of the robustness)
