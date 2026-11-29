@@ -1,0 +1,7 @@
+[deps]
+DisciplinedSTL = "9f9c1ef7-4cd6-4dcf-a67f-63ed3588cba2"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Latexify = "23fbe1c1-3f47-55db-b15f-69d7ec21a316"
+
+[compat]
+Documenter = "1"

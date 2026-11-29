@@ -1,0 +1,28 @@
+name = "DisciplinedSTL"
+uuid = "9f9c1ef7-4cd6-4dcf-a67f-63ed3588cba2"
+version = "0.1.0"
+
+[deps]
+AbstractTrees = "1520ce14-60c1-5f80-bbc7-55ef81b5835c"
+Convex = "f65535da-76fb-5f13-bab9-19810c17039a"
+
+[weakdeps]
+Latexify = "23fbe1c1-3f47-55db-b15f-69d7ec21a316"
+
+[extensions]
+DisciplinedSTLLatexifyExt = "Latexify"
+
+[compat]
+AbstractTrees = "0.4"
+Convex = "0.16"
+Latexify = "0.16"
+julia = "1.9"
+
+[extras]
+Clarabel = "61c947e1-3e6d-4ee4-985a-eec8c727bd6e"
+Latexify = "23fbe1c1-3f47-55db-b15f-69d7ec21a316"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test", "Clarabel", "Latexify", "LinearAlgebra"]
