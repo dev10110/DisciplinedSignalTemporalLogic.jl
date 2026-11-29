@@ -1,18 +1,21 @@
 """
-The time τ_var + offset. τ₀ is the time the spec is evaluated at, and τₖ (k ≥ 1) the time chosen
-by the k-th enclosing `SomeTime` or `EveryTime`, so every time is relative to some variable.
+A time written before its value is known, such as `τ(1) + 1` for τ₁ + 1. τ₀ is the time the spec
+is evaluated at, and τₖ (k ≥ 1) the time chosen by the k-th enclosing `SomeTime` or `EveryTime`,
+so every time is some τₖ plus an offset.
 """
-struct Instant
-    var::Int
+struct Time
+    τ::Int          # which τₖ the time is measured from
     offset::Real
 end
-Base.:+(i::Instant, d::Real) = Instant(i.var, i.offset + d)
-Base.:(==)(i::Instant, j::Instant) = i.var == j.var && i.offset == j.offset   # 1 == 1.0
+"""The time variable τₖ."""
+τ(k::Int) = Time(k, 0)
+Base.:+(t::Time, d::Real) = Time(t.τ, t.offset + d)
+Base.:(==)(t::Time, u::Time) = t.τ == u.τ && t.offset == u.offset   # 1 == 1.0
 
 """The times from `lo` to `hi`, both included."""
-struct Span
-    lo::Instant
-    hi::Instant
+struct Interval
+    lo::Time
+    hi::Time
 end
 
 """A node of the normal form."""
@@ -21,7 +24,7 @@ abstract type Node end
 """The predicate holds at every time in `when`. Under a negation its μ is `Negated`."""
 struct Atom <: Node
     holds::Holds
-    when::Span
+    when::Interval
 end
 
 """Every child holds (robustness: min of the children)."""
@@ -34,17 +37,17 @@ struct AnyOf <: Node
     children::Vector{Node}
 end
 
-"""There is a time τ_var in `window` at which `child` holds."""
+"""There is a time τ_τ in `window` at which `child` holds (this node introduces τ_τ)."""
 struct SomeTime <: Node
-    var::Int
-    window::Span
+    τ::Int
+    window::Interval
     child::Node
 end
 
-"""For every time τ_var in `window`, `child` holds."""
+"""For every time τ_τ in `window`, `child` holds (this node introduces τ_τ)."""
 struct EveryTime <: Node
-    var::Int
-    window::Span
+    τ::Int
+    window::Interval
     child::Node
 end
 
@@ -60,11 +63,11 @@ atoms(n::Node) = mapreduce(atoms, vcat, children(n))
 The normalised tree of `spec`, printed with the curvature of each node's robustness. Built in two
 passes: `build` translates each operator into nodes, then `simplify` folds nested windows into single atoms.
 """
-normal_form(spec::Formula) = simplify(build(spec, Instant(0, 0), 0))
+normal_form(spec::Formula) = simplify(build(spec, τ(0), 0))
 
 # ── build: one node per operator, evaluated at time `now` under `depth` binders ──────────
 
-build(φ::Holds, now, depth) = Atom(φ, Span(now, now))
+build(φ::Holds, now, depth) = Atom(φ, Interval(now, now))
 build(φ::Not, now, depth) = negate(build(φ.arg, now, depth))
 build(φ::And, now, depth) = AllOf([build(ψ, now, depth) for ψ in φ.args])
 build(φ::Or, now, depth) = AnyOf([build(ψ, now, depth) for ψ in φ.args])
@@ -72,13 +75,13 @@ build(φ::Implies, now, depth) =    # φ → ψ is ¬φ ∨ ψ
     AnyOf([negate(build(φ.lhs, now, depth)), build(φ.rhs, now, depth)])
 
 # A temporal operator over a single time [a, a] is just a shift to now + a. Otherwise it binds
-# a new time variable τ = Instant(depth + 1, 0) ranging over [now + a, now + b].
+# a new time variable τ(depth + 1) ranging over [now + a, now + b].
 function build(φ::Always, now, depth)
     φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
     EveryTime(
         depth + 1,
-        Span(now + φ.when.a, now + φ.when.b),
-        build(φ.arg, Instant(depth + 1, 0), depth + 1),
+        Interval(now + φ.when.a, now + φ.when.b),
+        build(φ.arg, τ(depth + 1), depth + 1),
     )
 end
 
@@ -86,24 +89,25 @@ function build(φ::Eventually, now, depth)
     φ.when.a == φ.when.b && return build(φ.arg, now + φ.when.a, depth)
     SomeTime(
         depth + 1,
-        Span(now + φ.when.a, now + φ.when.b),
-        build(φ.arg, Instant(depth + 1, 0), depth + 1),
+        Interval(now + φ.when.a, now + φ.when.b),
+        build(φ.arg, τ(depth + 1), depth + 1),
     )
 end
 
-# φ U[a,b] ψ: there is a τ in now + [a, b] at which ψ holds, and φ holds at every σ in [now, τ].
+# φ U[a,b] ψ: at some switch time in now + [a, b] ψ holds, and φ holds at every time from now
+# up to the switch.
 function build(φ::Until, now, depth)
     single_time = φ.when.a == φ.when.b
-    if single_time   # τ is just now + a
-        τ, τ_depth = now + φ.when.a, depth
-    else             # τ is a new variable ranging over now + [a, b]
-        τ, τ_depth = Instant(depth + 1, 0), depth + 1
+    if single_time   # the switch time is just now + a
+        switch, switch_depth = now + φ.when.a, depth
+    else             # the switch time is a new variable ranging over now + [a, b]
+        switch, switch_depth = τ(depth + 1), depth + 1
     end
-    σ = Instant(τ_depth + 1, 0)
-    ψ_at_τ = build(φ.rhs, τ, τ_depth)
-    φ_until_τ = EveryTime(τ_depth + 1, Span(now, τ), build(φ.lhs, σ, τ_depth + 1))
-    both = AllOf([ψ_at_τ, φ_until_τ])
-    single_time ? both : SomeTime(depth + 1, Span(now + φ.when.a, now + φ.when.b), both)
+    inner = switch_depth + 1   # the variable ranging over [now, switch]
+    ψ_at_switch = build(φ.rhs, switch, switch_depth)
+    φ_until_switch = EveryTime(inner, Interval(now, switch), build(φ.lhs, τ(inner), inner))
+    both = AllOf([ψ_at_switch, φ_until_switch])
+    single_time ? both : SomeTime(depth + 1, Interval(now + φ.when.a, now + φ.when.b), both)
 end
 
 """
@@ -113,13 +117,13 @@ EveryTime ↔ SomeTime, and each predicate μ turned into −μ.
 negate(n::Atom) = Atom(Holds(Negated(n.holds.μ), n.holds.signals), n.when)
 negate(n::AllOf) = AnyOf(negate.(n.children))
 negate(n::AnyOf) = AllOf(negate.(n.children))
-negate(n::EveryTime) = SomeTime(n.var, n.window, negate(n.child))
-negate(n::SomeTime) = EveryTime(n.var, n.window, negate(n.child))
+negate(n::EveryTime) = SomeTime(n.τ, n.window, negate(n.child))
+negate(n::SomeTime) = EveryTime(n.τ, n.window, negate(n.child))
 
 # ── simplify: bottom-up, children first ──────────────────────────────────────────────────
 
 simplify(n::Atom) = n
-simplify(n::SomeTime) = SomeTime(n.var, n.window, simplify(n.child))
+simplify(n::SomeTime) = SomeTime(n.τ, n.window, simplify(n.child))
 
 simplify(n::AllOf) = AllOf(simplify.(n.children))
 simplify(n::AnyOf) = AnyOf(simplify.(n.children))
@@ -131,12 +135,12 @@ simplify(n::AnyOf) = AnyOf(simplify.(n.children))
 function simplify(n::EveryTime)
     child = simplify(n.child)
     if child isa AllOf
-        return simplify(AllOf([EveryTime(n.var, n.window, c) for c in child.children]))
+        return simplify(AllOf([EveryTime(n.τ, n.window, c) for c in child.children]))
     elseif child isa Atom
         lo, hi = child.when.lo, child.when.hi
-        lo = lo.var == n.var ? n.window.lo + lo.offset : lo
-        hi = hi.var == n.var ? n.window.hi + hi.offset : hi
-        return Atom(child.holds, Span(lo, hi))
+        lo = lo.τ == n.τ ? n.window.lo + lo.offset : lo
+        hi = hi.τ == n.τ ? n.window.hi + hi.offset : hi
+        return Atom(child.holds, Interval(lo, hi))
     end
-    EveryTime(n.var, n.window, child)
+    EveryTime(n.τ, n.window, child)
 end

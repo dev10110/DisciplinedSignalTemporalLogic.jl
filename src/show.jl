@@ -11,15 +11,15 @@ AbstractTrees.printnode(io::IO, n::Atom) = print(
     n.when,
 )
 AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
-    print(io, nameof(typeof(n)), " τ", subscript(n.var), " ", n.window)
+    print(io, nameof(typeof(n)), " τ", subscript(n.τ), " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
 
-function Base.show(io::IO, i::Instant)
-    i.var == 0 && return print(io, i.offset)   # τ₀ + offset is printed as the offset
-    print(io, "τ", subscript(i.var))
-    i.offset == 0 || print(io, " + ", i.offset)
+function Base.show(io::IO, t::Time)
+    t.τ == 0 && return print(io, t.offset)   # τ₀ + offset is printed as the offset
+    print(io, "τ", subscript(t.τ))
+    t.offset == 0 || print(io, " + ", t.offset)
 end
-function Base.show(io::IO, s::Span)
+function Base.show(io::IO, s::Interval)
     s.lo == s.hi && return print(io, "at ", s.lo)
     print(io, "on [", s.lo, ", ", s.hi, "]")
 end
