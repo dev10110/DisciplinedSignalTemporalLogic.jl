@@ -1,5 +1,8 @@
 # DisciplinedSTL.jl
 
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://dev10110.github.io/DisciplinedSignalTemporalLogic.jl/dev/)
+[![CI](https://github.com/dev10110/DisciplinedSignalTemporalLogic.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/dev10110/DisciplinedSignalTemporalLogic.jl/actions/workflows/CI.yml?query=branch%3Amain)
+
 Signal Temporal Logic specs as plain Julia values, whose robustness is a
 [Convex.jl](https://github.com/jump-dev/Convex.jl) expression. Maximise it to synthesise signals
 that satisfy a spec, or minimise it to falsify one; Convex.jl's DCP rules decide whether that is a
@@ -50,5 +53,7 @@ julia --project=examples examples/reach_and_hold.jl
 julia --project=examples examples/stlpy.jl          # stlpy-style benchmarks
 ```
 
-Build the documentation with `julia --project=docs docs/make.jl`. `DESIGN.md` records the
+The [documentation](https://dev10110.github.io/DisciplinedSignalTemporalLogic.jl/dev/) is built
+and published by CI on every push to `main`; build it locally with
+`julia --project=docs docs/make.jl`. `DESIGN.md` records the
 reasoning behind the design.

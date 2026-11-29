@@ -143,7 +143,7 @@ Further representations fit the same interface. A piecewise-linear signal with j
 | Connectives | Written only as operators `∧ ∨ ¬ →`. Chains nest as written, `a ∧ b ∧ c` being `(a ∧ b) ∧ c`, and both LaTeX and the normal form show the grouping; `∧(a, b, c)` (or `∧(φs...)`) is one conjunction of three. |
 | Non-convex regions | Write obstacle avoidance as `¬inside(pos, obstacle)` with inside a `∧` of affine faces, so its negation is a `∨` of half-spaces, not as one convex predicate such as outside(p) = norm(p − c, Inf) − r. Under a requirement held over time the `∨` form needs a discrete choice, which a mixed-integer solver makes exactly; the single convex predicate cannot be maximised at all and only DCCP could use it. |
 | Evaluating robustness | The library does not extend Convex.jl's `evaluate`: after a solve, `evaluate(robustness(spec))` is the true robustness of the solution. Convex.jl 0.16 fails on an expression that indexes a one-element value (`p[1]` on a 1 × K signal), so one-dimensional signals should be scalar signals. |
-| Julia version | 1.9 or later, for package extensions. |
+| Julia version | 1.10 (the long-term support release) or later; CI tests both 1.10 and the latest release. |
 
 ## Choices
 
