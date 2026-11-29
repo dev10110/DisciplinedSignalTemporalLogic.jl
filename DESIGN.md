@@ -42,7 +42,7 @@ Every time is relative to a reference time. Temporal operators quantify over tim
 
 Two short passes, each a pure function.
 
-1. **Build:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `AtAllTimes` and `AtSomeTime`, and `Until` becomes a `AtSomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, AtAllTimes ↔ AtSomeTime, μ → −μ), so negations end up on predicates. `AtAllTimes` nodes are distributed and folded as they are built, so nested windows become single atoms. Robustness is unchanged. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
+1. **Normal form:** translate each operator into nodes, one rule per operator: `∧` becomes `AllOf`, `∨` and `→` become `AnyOf`, `Always` and `Eventually` over a window become `AtAllTimes` and `AtSomeTime`, and `Until` becomes a `AtSomeTime` over its switch time. `¬` negates the subtree it builds by De Morgan (AllOf ↔ AnyOf, AtAllTimes ↔ AtSomeTime, μ → −μ), so negations end up on predicates. `AtAllTimes` nodes are distributed and folded as they are built, so nested windows become single atoms. Robustness is unchanged. The result is an ordinary value, returned at any point by `normal_form(spec)`, and printed with each node's curvature.
 2. **Robustness:** walk the tree, taking the min (`AllOf`, `AtAllTimes`, an atom over the times in its span) or max (`AnyOf`, `AtSomeTime`) of the children, with Julia's `minimum` and `maximum`, which Convex.jl extends to expressions through its `min` and `max` atoms. Binders range over the signals' sample times in their window.
 
 The user then maximises or minimises `robustness(spec)`, or constrains it (≥ r guarantees satisfaction with margin r), alongside their own dynamics and costs, and solves with any conic solver Convex.jl supports.
@@ -228,7 +228,7 @@ struct AllOf <: Node; children::Vector{Node}; end
 struct AnyOf <: Node; children::Vector{Node}; end
 struct AtSomeTime <: Node; child::Node; window::Interval; ref_time::ReferenceTime; end    # child at some ref_time in window
 struct AtAllTimes <: Node; child::Node; window::Interval; ref_time::ReferenceTime; end   # child at every ref_time in window
-assign(x, ref_time, value::RelativeTime)   # x with value given to ref_time: ref_time + c becomes value + c
+replace(x, ref_time => value)   # x with every time ref_time + c replaced by value + c (value a RelativeTime)
 
 # curvature.jl
 curvature(h::Holds)    # Convex.jl's vexity of μ: ConstVexity(), AffineVexity(), ConcaveVexity(), ConvexVexity() or NotDcp()
@@ -243,27 +243,27 @@ Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, 
 
 ### Normalisation rules
 
-`normal_form(spec)` computes `build(spec, RelativeTime(START))`. `build(φ, now::RelativeTime)` translates φ evaluated at the time `now`; τ and σ below are fresh reference times, and "at τ" means at `RelativeTime(τ)`.
+`normal_form(spec)` is `_normal_form(spec, RelativeTime(START))`, and the internal `_normal_form(φ, now::RelativeTime)` translates φ evaluated at the time `now`; τ and σ below are fresh reference times, and "at τ" means at `RelativeTime(τ)`.
 
-| Input | Output of `build` |
+| Input | `_normal_form(φ, now)` |
 | --- | --- |
 | `Holds(μ, s…)` | `Atom(h, Interval(now, now))` |
-| `¬φ` | `negate(build(φ))` |
+| `¬φ` | `negate(nf(φ))` |
 | `φ ∧ ψ` | `AllOf` of the parts |
 | `φ ∨ ψ` | `AnyOf` of the parts |
-| `φ → ψ` | `AnyOf(negate(build(φ)), build(ψ))` |
-| `Always(I, φ)` | `quantify(t -> build(φ, t), AtAllTimes, now + I)`: `AtAllTimes(build(φ) at τ, now + I, τ)` |
-| `Eventually(I, φ)` | `quantify(t -> build(φ, t), AtSomeTime, now + I)`: `AtSomeTime(build(φ) at τ, now + I, τ)` |
-| `Until(I, φ, ψ)` | `AtSomeTime(AllOf(build(ψ) at τ, AtAllTimes(build(φ) at σ, Interval(now, τ), σ)), now + I, τ)`, both built with `quantify` |
+| `φ → ψ` | `AnyOf(negate(nf(φ)), nf(ψ))` |
+| `Always(I, φ)` | `quantify(t -> nf(φ, t), at_all_times, now + I)`: `AtAllTimes(nf(φ) at τ, now + I, τ)` |
+| `Eventually(I, φ)` | `quantify(t -> nf(φ, t), AtSomeTime, now + I)`: `AtSomeTime(nf(φ) at τ, now + I, τ)` |
+| `Until(I, φ, ψ)` | `AtSomeTime(AllOf(nf(ψ) at τ, AtAllTimes(nf(φ) at σ, Interval(now, τ), σ)), now + I, τ)`, both built with `quantify` |
 
-`now + I` is the window `Interval(now + a, now + b)`. `quantify(body, Quantifier, window)` creates a fresh reference time τ, builds `body` at it and wraps it in `AtAllTimes` or `AtSomeTime` over the window; a window of a single time (a = b) is just a shift, `body(now + a)`, with no node. So `Until` over \[a, a\] has its switch at `now + a`, and its "φ up to the switch" over \[now, now\] is just φ at now.
+Here nf is `_normal_form` and "nf(φ) at τ" means `_normal_form(φ, RelativeTime(τ))`. `now + I` is the window `Interval(now + a, now + b)`. `quantify(child_at, quantifier, window)` creates a fresh reference time τ, builds the child at it, `child_at(τ)`, and wraps it with `quantifier`, `AtSomeTime` or `at_all_times`, over the window; a window of a single time (a = b) is just a shift, `child_at(now + a)`, with no node. So `Until` over \[a, a\] has its switch at `now + a`, and its "φ up to the switch" over \[now, now\] is just φ at now.
 
 `negate` works by De Morgan: `AllOf` ↔ `AnyOf`, `AtAllTimes` ↔ `AtSomeTime` (keeping window and ref_time), and each atom's μ becomes `Negated(μ)`. An atom over an interval means μ at all times in it, so its negation is `AtSomeTime(¬μ at τ, interval, τ)`, −μ at some time in it (just ¬μ when the interval is one time). So ¬(φ U ψ) becomes `AtAllTimes(AnyOf(¬ψ at τ, AtSomeTime(¬φ at σ, Interval(now, τ), σ)), W, τ)`, folded where it can be.
 
-Every `AtAllTimes` is built by `at_all_times(child, W, τ)`, which applies two rules as it goes (so `build` and `negate` never leave one that could be folded):
+Every `AtAllTimes` is built by `at_all_times(child, W, τ)`, which applies two rules as it goes (so `_normal_form` and `negate` never leave one that could be folded):
 
 1. **Distribute:** over `AllOf(cs)`, it becomes `AllOf(at_all_times(c, W, τ) for c in cs)`.
-2. **Fold:** over `Atom(h, Interval(lo, hi))`, it becomes `Atom(h, Interval(lo′, hi′))`. The atom's interval swept across the window runs from its start at the window's start to its end at the window's end: lo′ = `assign(lo, τ, W.lo)`, hi′ = `assign(hi, τ, W.hi)`, so an endpoint relative to τ moves to that end of W and any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+2. **Fold:** over `Atom(h, Interval(lo, hi))`, it becomes `Atom(h, Interval(lo′, hi′))`. The atom's interval swept across the window runs from its start at the window's start to its end at the window's end: lo′ = `replace(lo, τ => W.lo)`, hi′ = `replace(hi, τ => W.hi)`, so an endpoint relative to τ moves to that end of W and any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
 
 Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so the times checked include every sample time inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
 
@@ -291,7 +291,7 @@ These are Convex.jl's own values and match what it reports for `robustness(spec)
 
 **`robustness(spec; at = 0)`**
 
-Robustness is computed on the normal form by substitution, as STL's semantics are defined: `START` is first assigned `at`, and each `AtSomeTime` or `AtAllTimes` assigns each value it tries for its `ref_time` within its child (`assign`), so every time the walk meets is absolute. It uses Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
+Robustness is computed on the normal form by substitution, as STL's semantics are defined: `START` is first replaced by `at`, and each `AtSomeTime` or `AtAllTimes` replaces its `ref_time` by each value it tries, within its child (`replace(child, ref_time => t)`), so every time the walk meets is absolute. It uses Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
 
 | Node | Robustness |
 | --- | --- |
@@ -336,7 +336,7 @@ DisciplinedSTL.jl/
   src/DisciplinedSTL.jl        # module, exports, includes
   src/signals.jl               # the Signal interface, PiecewiseLinear, Sampled
   src/formulas.jl              # Between, formula types, connectives, Negated
-  src/normal_form.jl           # ReferenceTime, RelativeTime, Interval, nodes, build, quantify, at_all_times, negate
+  src/normal_form.jl           # ReferenceTime, RelativeTime, Interval, nodes, normal_form, _normal_form, quantify, at_all_times, negate
   src/curvature.jl             # curvature of predicates and nodes
   src/robustness.jl            # robustness
   src/show.jl                  # printing of normal forms

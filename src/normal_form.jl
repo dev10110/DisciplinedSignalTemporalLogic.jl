@@ -69,84 +69,112 @@ atoms(n::Node) = mapreduce(atoms, vcat, children(n))
 """
     normal_form(spec)
 
-The normalised tree of `spec`, printed with the curvature of each node's robustness. `build`
-translates each operator into nodes, folding nested windows into single atoms as it goes.
+The normalised tree of `spec`, printed with the curvature of each node's robustness: one node per
+operator, with negations pushed down to predicates and nested windows folded into single atoms.
 """
-normal_form(spec::Formula) = build(spec, RelativeTime(START))
+normal_form(spec::Formula) = _normal_form(spec, RelativeTime(START))
 
-# ── build: one node per operator, evaluated at time `now` ────────────────────────────────
+# `_normal_form(φ, now)`: the tree of φ evaluated at the time `now`. The spec is evaluated at τ₀.
 
-build(φ::Holds, now::RelativeTime) = Atom(φ, Interval(now, now))
-build(φ::Not, now::RelativeTime) = negate(build(φ.arg, now))
-build(φ::And, now::RelativeTime) = AllOf([build(ψ, now) for ψ in φ.args])
-build(φ::Or, now::RelativeTime) = AnyOf([build(ψ, now) for ψ in φ.args])
-build(φ::Implies, now::RelativeTime) = AnyOf([negate(build(φ.lhs, now)), build(φ.rhs, now)])   # ¬φ ∨ ψ
+_normal_form(φ::Holds, now::RelativeTime) = Atom(φ, Interval(now, now))
+_normal_form(φ::Not, now::RelativeTime) = negate(_normal_form(φ.arg, now))
+_normal_form(φ::And, now::RelativeTime) = AllOf([_normal_form(ψ, now) for ψ in φ.args])
+_normal_form(φ::Or, now::RelativeTime) = AnyOf([_normal_form(ψ, now) for ψ in φ.args])
+_normal_form(φ::Implies, now::RelativeTime) =
+    AnyOf([negate(_normal_form(φ.lhs, now)), _normal_form(φ.rhs, now)])   # ¬φ ∨ ψ
 
-build(φ::Always, now::RelativeTime) =
-    quantify(t -> build(φ.arg, t), at_all_times, now + φ.when)
-build(φ::Eventually, now::RelativeTime) =
-    quantify(t -> build(φ.arg, t), AtSomeTime, now + φ.when)
-
-# φ U[a,b] ψ: at some switch time in now + [a, b], ψ holds, and φ holds at every time from now up
-# to the switch.
-build(φ::Until, now::RelativeTime) =
-    quantify(AtSomeTime, now + φ.when) do switch
-        φ_until_switch = quantify(t -> build(φ.lhs, t), at_all_times, Interval(now, switch))
-        AllOf([build(φ.rhs, switch), φ_until_switch])
-    end
-
-"""
-`body(t)` at all times (`node = at_all_times`) or some time (`node = AtSomeTime`) t in `window`:
-a node with a new reference time ranging over the window, or, when the window is a single time,
-just `body` there.
-"""
-function quantify(body, node, window::Interval)
-    window.lo == window.hi && return body(window.lo)
-    ref_time = ReferenceTime()
-    node(body(RelativeTime(ref_time)), window, ref_time)
+function _normal_form(φ::Always, now::RelativeTime)::Node
+    τ = ReferenceTime()                              # the time G quantifies over
+    child = _normal_form(φ.arg, RelativeTime(τ))     # the operand, at τ
+    window = now + φ.when                            # where τ ranges
+    at_all_times(child, window, τ)
 end
 
-# `AtAllTimes(child, window, ref_time)`, folded away where it can be, which is what makes concave
-# robustness exact (every atom then has an explicit interval, so the times checked include each
-# sample time in it) and keeps it small:
-# - over an Atom: the atom's interval swept across the window, from its start at the window's
-#   start to its end at the window's end (G[0,5] G[1,2] μ = μ on [1, 7]);
-# - over an AllOf: at all times, all of the children = all of (at all times, each child).
-function at_all_times(child::Atom, window::Interval, ref_time::ReferenceTime)
-    lo = assign(child.interval.lo, ref_time, window.lo)
-    hi = assign(child.interval.hi, ref_time, window.hi)
+function _normal_form(φ::Eventually, now::RelativeTime)::Node
+    τ = ReferenceTime()
+    child = _normal_form(φ.arg, RelativeTime(τ))
+    window = now + φ.when
+    at_some_time(child, window, τ)
+end
+
+# φ U[a,b] ψ: at some switch time s in now + [a, b], ψ holds at s, and φ holds at all times t
+# from now up to s.
+function _normal_form(φ::Until, now::RelativeTime)::Node
+    s = ReferenceTime()                                       # the switch time
+    t = ReferenceTime()                                       # a time before the switch
+    switch = RelativeTime(s)
+    ψ_at_switch = _normal_form(φ.rhs, switch)
+    φ_at_t = _normal_form(φ.lhs, RelativeTime(t))
+    φ_until_switch = at_all_times(φ_at_t, Interval(now, switch), t)
+    both = AllOf([ψ_at_switch, φ_until_switch])
+    at_some_time(both, now + φ.when, s)
+end
+
+# The two constructors below build "child at some time / at all times τ in window", where times in
+# `child` are relative to τ. A window of a single time needs no node: the child is just shifted
+# there. Otherwise `at_some_time` gives an `AtSomeTime`, and `at_all_times` folds away where it can,
+# which is what makes concave robustness exact (every atom then has an explicit interval, so the
+# times checked include each sample time in it) and keeps it small.
+
+"""`child` at some time τ in `window`: an `AtSomeTime`, or `child` at that time if it is one time."""
+function at_some_time(child::Node, window::Interval, τ::ReferenceTime)::Node
+    window.lo == window.hi && return replace(child, τ => window.lo)
+    AtSomeTime(child, window, τ)
+end
+
+"""An atom at all times τ in `window`: its interval swept across the window (G[0,5] G[1,2] μ = μ on [1, 7])."""
+function at_all_times(child::Atom, window::Interval, τ::ReferenceTime)::Atom
+    lo = replace(child.interval.lo, τ => window.lo)   # its start at the window's start
+    hi = replace(child.interval.hi, τ => window.hi)   # its end at the window's end
     Atom(child.holds, Interval(lo, hi))
 end
-at_all_times(child::AllOf, window::Interval, ref_time::ReferenceTime) =
-    AllOf([at_all_times(c, window, ref_time) for c in child.children])
-at_all_times(child::Node, window::Interval, ref_time::ReferenceTime) =
-    AtAllTimes(child, window, ref_time)
+
+"""All of the children at all times = all of (each child at all times)."""
+at_all_times(child::AllOf, window::Interval, τ::ReferenceTime)::AllOf =
+    AllOf([at_all_times(c, window, τ) for c in child.children])
+
+"""Any other child at all times τ in `window`: an `AtAllTimes`, or `child` at that time if it is one time."""
+function at_all_times(child::Node, window::Interval, τ::ReferenceTime)::Node
+    window.lo == window.hi && return replace(child, τ => window.lo)
+    AtAllTimes(child, window, τ)
+end
 
 """
 The negation of a tree, by De Morgan: AllOf ↔ AnyOf, AtAllTimes ↔ AtSomeTime, and each predicate
 μ turned into −μ. An atom over an interval means μ at all times in it, so its negation is −μ at
 some time in it.
 """
-function negate(n::Atom)
-    negated = Holds(Negated(n.holds.μ), n.holds.signals)
-    quantify(t -> Atom(negated, Interval(t, t)), AtSomeTime, n.interval)
+function negate(n::Atom)::Node
+    τ = ReferenceTime()
+    negated_holds = Holds(Negated(n.holds.μ), n.holds.signals)
+    negated_at_τ = Atom(negated_holds, Interval(RelativeTime(τ), RelativeTime(τ)))
+    at_some_time(negated_at_τ, n.interval, τ)                 # −μ at some time in the interval
 end
-negate(n::AllOf) = AnyOf(negate.(n.children))
-negate(n::AnyOf) = AllOf(negate.(n.children))
-negate(n::AtAllTimes) = AtSomeTime(negate(n.child), n.window, n.ref_time)
-negate(n::AtSomeTime) = at_all_times(negate(n.child), n.window, n.ref_time)
+negate(n::AllOf)::AnyOf = AnyOf(negate.(n.children))
+negate(n::AnyOf)::AllOf = AllOf(negate.(n.children))
+negate(n::AtAllTimes)::Node = at_some_time(negate(n.child), n.window, n.ref_time)
+negate(n::AtSomeTime)::Node = at_all_times(negate(n.child), n.window, n.ref_time)
+
+"""A replacement `ref_time => value`: the reference time `ref_time` takes the time `value`."""
+const TimeReplacement = Pair{ReferenceTime,RelativeTime}
 
 """
-A time, interval or node with the time `value` given to `ref_time`: every time `ref_time + c`
-becomes `value + c`. Robustness gives each quantified time its value this way, as STL's semantics
-do, and folding moves an atom's endpoints to its window's ends. A node is rebuilt field by field.
+    replace(x, ref_time => value)
+
+The time, interval or node `x` with every time `ref_time + c` replaced by `value + c`. Robustness
+gives each quantified time its value this way (`ref_time => 2` turns "τ₁ + 1" into 3), as STL's
+semantics do, and folding moves an atom's endpoints to its window's ends.
 """
-assign(τ::RelativeTime, ref_time::ReferenceTime, value::RelativeTime) =
+Base.replace(τ::RelativeTime, (ref_time, value)::TimeReplacement)::RelativeTime =
     τ.ref_time == ref_time ? value + τ.offset : τ
-assign(i::Interval, ref_time::ReferenceTime, value::RelativeTime) =
-    Interval(assign(i.lo, ref_time, value), assign(i.hi, ref_time, value))
-assign(n::Node, ref_time::ReferenceTime, value::RelativeTime) =
-    typeof(n)((assign(getfield(n, f), ref_time, value) for f in fieldnames(typeof(n)))...)
-assign(children::Vector{Node}, ref_time::ReferenceTime, value::RelativeTime) =
-    Node[assign(c, ref_time, value) for c in children]
-assign(x::Any, ::ReferenceTime, ::RelativeTime) = x   # predicates and reference times are unchanged
+Base.replace(i::Interval, r::TimeReplacement)::Interval =
+    Interval(replace(i.lo, r), replace(i.hi, r))
+Base.replace(n::Atom, r::TimeReplacement)::Atom = Atom(n.holds, replace(n.interval, r))
+Base.replace(n::AllOf, r::TimeReplacement)::AllOf =
+    AllOf([replace(c, r) for c in n.children])
+Base.replace(n::AnyOf, r::TimeReplacement)::AnyOf =
+    AnyOf([replace(c, r) for c in n.children])
+Base.replace(n::AtSomeTime, r::TimeReplacement)::AtSomeTime =
+    AtSomeTime(replace(n.child, r), replace(n.window, r), n.ref_time)
+Base.replace(n::AtAllTimes, r::TimeReplacement)::AtAllTimes =
+    AtAllTimes(replace(n.child, r), replace(n.window, r), n.ref_time)
