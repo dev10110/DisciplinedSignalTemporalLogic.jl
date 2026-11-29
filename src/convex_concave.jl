@@ -15,8 +15,7 @@ end
 ConvexConcave(optimizer; iterations::Int = 50) = ConvexConcave(optimizer, iterations)
 
 function Convex.solve!(p::Convex.Problem, b::ConvexConcave; kw...)
-    exprs = (e for root in Any[p.objective, p.constraints...] for e in PreOrderDFS(root))
-    choices = unique(objectid, Choice[e for e in exprs if e isa Choice && e.M !== nothing])
+    choices = filter(c -> c.M !== nothing, choices_in(p.objective, p.constraints...))
     gain() = p.head == :maximize ? p.optval : -p.optval   # larger is better
     foreach(c -> Convex.vartype!(c.weights, Convex.ContVar), choices)
     try

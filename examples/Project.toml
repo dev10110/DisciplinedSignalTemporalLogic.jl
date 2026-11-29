@@ -1,0 +1,9 @@
+[deps]
+Clarabel = "61c947e1-3e6d-4ee4-985a-eec8c727bd6e"
+Convex = "f65535da-76fb-5f13-bab9-19810c17039a"
+DisciplinedSTL = "9f9c1ef7-4cd6-4dcf-a67f-63ed3588cba2"
+HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+
+[sources]
+DisciplinedSTL = {path = ".."}

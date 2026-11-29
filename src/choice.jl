@@ -31,6 +31,10 @@ function best_of(values::Vector)
 end
 best_of(a, b) = best_of([a, b])
 
+"""The choices in Convex.jl expressions or constraints, each once."""
+choices_in(roots...) =
+    unique(objectid, Choice[e for root in roots for e in PreOrderDFS(root) if e isa Choice])
+
 Convex.head(io::IO, ::Choice) = print(io, "choice")
 Base.sign(::Choice) = Convex.NoSign()
 Convex.monotonicity(c::Choice) = ntuple(_ -> Convex.Nondecreasing(), length(c.children))

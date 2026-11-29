@@ -26,12 +26,19 @@ struct Holds <: Formula
     μ::Function
     args::Tuple                       # as in μ.(args...): signals and constants
     signals::Vector{AbstractSignal}   # the signals among them
+    negated::Bool                     # ¬(μ ≥ 0), which is −μ ≥ 0: a predicate like any other
 end
 Holds(μ::Function, args::Tuple) =
-    Holds(μ, args, AbstractSignal[a for a in args if a isa AbstractSignal])
+    Holds(μ, args, AbstractSignal[a for a in args if a isa AbstractSignal], false)
 
-"""μ of the formula's arguments, with each signal `s` among them replaced by `value(s)`."""
-apply(h::Holds, value) = h.μ((a isa AbstractSignal ? value(a) : a for a in h.args)...)
+"""
+The predicate's value: μ of the formula's arguments, with each signal `s` among them replaced by
+`value(s)`, and negated if the formula is.
+"""
+function apply(h::Holds, value)
+    out = h.μ((a isa AbstractSignal ? value(a) : a for a in h.args)...)
+    h.negated ? -out : out
+end
 
 # `μ.(args...)` with a signal among the args builds `Holds(μ, args)`, whatever else is there.
 struct Predicate <: Broadcast.BroadcastStyle end
@@ -115,14 +122,3 @@ three. For a list, use `∧(φs...)`.
 ∨(φ::Formula, φs::Formula...) = Or(Formula[φ, φs...])
 ¬(φ::Formula) = Not(φ)
 →(φ::Formula, ψ::Formula) = Implies(φ, ψ)
-
-"""
-`Negated(μ)` is the predicate −μ. A negation pushed down onto `Holds(μ, args)` becomes
-`Holds(Negated(μ), args)`: ¬(μ ≥ 0) is −μ ≥ 0, a predicate like any other. It keeps μ's name.
-"""
-struct Negated <: Function
-    μ::Function
-end
-Negated(n::Negated) = n.μ   # −(−μ) is μ
-(n::Negated)(args...) = -n.μ(args...)
-Base.nameof(n::Negated) = nameof(n.μ)

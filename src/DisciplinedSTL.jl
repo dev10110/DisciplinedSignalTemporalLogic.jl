@@ -6,6 +6,7 @@ whether the problem is convex.
 module DisciplinedSTL
 
 import AbstractTrees, Convex
+import AbstractTrees: children
 using AbstractTrees: PreOrderDFS, print_tree
 
 export AbstractSignal, Signal, Sampled, Always, At, Eventually, Until, ∧, ∨, ¬, →

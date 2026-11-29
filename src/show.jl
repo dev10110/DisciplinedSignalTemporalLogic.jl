@@ -10,7 +10,7 @@ struct Printed
     depth::Int
 end
 
-AbstractTrees.children(p::Printed) = printed_children(p.node, p.depth)
+children(p::Printed) = printed_children(p.node, p.depth)
 printed_children(::Atom, depth::Int) = Printed[]
 printed_children(n::Union{AllOf,AnyOf}, depth::Int) =
     [Printed(c, depth) for c in n.children]
@@ -38,7 +38,7 @@ arg_name(a) = a isa AbstractSignal ? string(a.name) : repr(a)
 
 # A predicate prints as its call, e.g. right_of(pos, 7), with ¬ before it when negated.
 function Base.show(io::IO, h::Holds)
-    negation = h.μ isa Negated ? "¬" : ""
+    negation = h.negated ? "¬" : ""
     print(io, negation, nameof(h.μ), "(", join(arg_name.(h.args), ", "), ")")
 end
 
@@ -63,7 +63,7 @@ treelines(n::Node) =
 # named as in Convex.jl (ConcaveVexity prints as Concave).
 function Base.show(io::IO, ::MIME"text/plain", root::Node)
     lines = treelines(root)
-    nodes = (p.node for p in PreOrderDFS(Printed(root, 0)))
+    nodes = PreOrderDFS(root)   # in the order the lines are drawn
     width = maximum(textwidth, lines) + 3
     name(n) = chopsuffix(string(nameof(typeof(curvature(n)))), "Vexity")
     join(io, (rpad(l, width) * name(n) for (l, n) in zip(lines, nodes)), '\n')

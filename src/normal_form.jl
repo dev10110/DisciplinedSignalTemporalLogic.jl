@@ -5,7 +5,7 @@
 """A node of the normal form."""
 abstract type Node end
 
-"""The predicate holds at every time in `interval` (from now). Under a negation its μ is `Negated`."""
+"""The predicate holds at every time in `interval` (from now)."""
 struct Atom <: Node
     holds::Holds
     interval::Between
@@ -59,12 +59,11 @@ struct ReleaseNode <: Node
     window::Between
 end
 
+# A normal form is a tree for AbstractTrees, so PreOrderDFS walks it.
 children(::Atom) = Node[]
 children(n::Union{AllOf,AnyOf}) = n.children
 children(n::Union{AtSomeTime,AtAllTimes}) = Node[n.child]
 children(n::Union{UntilNode,ReleaseNode}) = Node[n.lhs, n.rhs]
-atoms(n::Atom) = [n]
-atoms(n::Node) = mapreduce(atoms, vcat, children(n))
 
 """
     normal_form(spec)
@@ -107,15 +106,15 @@ end
 # ordinary always. The rest, rhs at s and lhs from a up to s, is an `UntilNode`.
 function _normal_form(φ::Until, offset::Real)::Node
     a, b = φ.when.a, φ.when.b
-    if a == b   # a single switch time: G[0,a] lhs ∧ F[a,a] rhs
-        single_switch = Always(Between(0, a), φ.lhs) ∧ Eventually(φ.when, φ.rhs)
+    if a == b   # a single switch time: G[0,a] lhs ∧ rhs at a
+        single_switch = Always(0, a, φ.lhs) ∧ At(a, φ.rhs)
         return _normal_form(single_switch, offset)
     end
     lhs = _normal_form(φ.lhs, 0)                         # at each time before the switch
     rhs = _normal_form(φ.rhs, 0)                         # at the switch
     from_window_start = UntilNode(lhs, rhs, offset + φ.when)
     a == 0 && return from_window_start
-    before_window = _normal_form(Always(Between(0, a), φ.lhs), offset)
+    before_window = _normal_form(Always(0, a, φ.lhs), offset)
     AllOf([before_window, from_window_start])
 end
 
@@ -135,11 +134,12 @@ at_all_times(child::Node, window::Between)::AtAllTimes = AtAllTimes(child, windo
 
 """
 The negation of a tree, by De Morgan: AllOf ↔ AnyOf, AtAllTimes ↔ AtSomeTime, UntilNode ↔
-ReleaseNode, and each predicate μ turned into −μ. An atom over an interval means μ at all times in
-it, so its negation is −μ at some time in it.
+ReleaseNode, and each predicate μ ≥ 0 turned into −μ ≥ 0. An atom over an interval means μ at all
+times in it, so its negation is −μ at some time in it.
 """
 function negate(n::Atom)::Node
-    negated = Holds(Negated(n.holds.μ), n.holds.args)
+    h = n.holds
+    negated = Holds(h.μ, h.args, h.signals, !h.negated)
     n.interval.a == n.interval.b && return Atom(negated, n.interval)
     negated_now = Atom(negated, Between(0, 0))
     AtSomeTime(negated_now, n.interval)

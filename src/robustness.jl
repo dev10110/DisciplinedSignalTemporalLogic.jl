@@ -13,11 +13,9 @@ exactly. `M` must exceed how far any option's robustness can fall below the chos
 """
 function robustness(spec::Formula; at::Real = 0, M::Union{Nothing,Real} = nothing)
     root = normal_form(spec)
-    signals = unique(s for a in atoms(root) for s in a.holds.signals)
+    signals = unique(s for n in PreOrderDFS(root) if n isa Atom for s in n.holds.signals)
     ρ = robustness(root, at, signals)
-    for choice in PreOrderDFS(ρ)
-        choice isa Choice && (choice.M = M)
-    end
+    foreach(choice -> choice.M = M, choices_in(ρ))
     ρ
 end
 
