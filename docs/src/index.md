@@ -22,7 +22,9 @@ Concave robustness can be maximised (synthesis), convex robustness minimised (fa
 ## Walkthrough
 
 Signals are piecewise linear. Their values are numbers (recorded data) or a Convex.jl expression
-(a decision variable): a vector for a scalar signal, or a p × K matrix for a signal in ℝᵖ. Predicates are plain Julia functions of the signal values. Formulas are combined
+(a decision variable): a vector for a scalar signal, or a p × K matrix for a signal in ℝᵖ.
+`Signal` interpolates linearly between samples (continuous time); `Sampled` is discrete time,
+where only the samples count. Predicates are plain Julia functions of the signal values. Formulas are combined
 with `∧`, `∨`, `¬` and `→` (typed `\wedge`, `\vee`, `\neg`, `\to`).
 
 ```@example tour

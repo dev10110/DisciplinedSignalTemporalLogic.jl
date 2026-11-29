@@ -11,12 +11,12 @@ AbstractTrees.printnode(io::IO, n::Atom) = print(
     n.when,
 )
 AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
-    print(io, nameof(typeof(n)), " τ", subscript(n.anchor), " ", n.window)
+    print(io, nameof(typeof(n)), " τ", subscript(n.var), " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
 
 function Base.show(io::IO, i::Instant)
-    i.anchor == 0 && return print(io, i.offset)   # absolute time
-    print(io, "τ", subscript(i.anchor))
+    i.var == 0 && return print(io, i.offset)   # τ₀ + offset is printed as the offset
+    print(io, "τ", subscript(i.var))
     i.offset == 0 || print(io, " + ", i.offset)
 end
 function Base.show(io::IO, s::Span)

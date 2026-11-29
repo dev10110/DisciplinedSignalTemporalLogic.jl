@@ -17,3 +17,4 @@ xv = Signal(0:4, X; name = :x)
 end
 @test vexity(robustness(examples(xv)[4][1])) == Convex.NotDcp()   # G F: neither
 @test_throws ArgumentError robustness(Always(Between(0, 5), H(above1)))
+@test robustness(Eventually(Between(0, 1), H(above1)); at = 1) == 2   # x on [1, 2] reaches 3

@@ -1,38 +1,32 @@
 """
-    robustness(spec)
+    robustness(spec; at = 0)
 
-The robustness of `spec` at t = 0, as a Convex.jl expression in its signals' values (a number on
-recorded data). Maximise it for synthesis, minimise it for falsification: Convex.jl's DCP rules
+The robustness of `spec` at time `at`, as a Convex.jl expression in its signals' values (a number
+on recorded data). Maximise it for synthesis, minimise it for falsification: Convex.jl's DCP rules
 decide whether that is a convex problem, and `normal_form(spec)` shows each subformula's
-curvature. Concave robustness is exact: each atom is checked at its endpoints and at every
-sample time between them, where a concave predicate of piecewise-linear signals is smallest.
+curvature. Each predicate is checked at the times its signals say decide it (see [`Signal`](@ref)),
+so for piecewise-linear signals concave robustness is exact in continuous time.
 """
-function robustness(spec::Formula)
+function robustness(spec::Formula; at::Real = 0)
     root = normal_form(spec)
-    grid = sort!(unique(t for a in atoms(root) for s in a.holds.signals for t in s.times))
-    robustness(root, Float64[], grid)
+    signals = unique(s for a in atoms(root) for s in a.holds.signals)
+    robustness(root, [at], signals)
 end
 
-"""
-The times in `span` at which robustness is evaluated: its endpoints and every sample time in `grid`
-between them. `env[k]` is the time bound to anchor k (anchor 0 is absolute time).
-"""
-function times_in(span::Span, env, grid)
-    time(i::Instant) = (i.anchor == 0 ? 0.0 : env[i.anchor]) + i.offset
-    lo, hi = time(span.lo), time(span.hi)
-    unique!(sort!([lo; filter(t -> lo < t < hi, grid); hi]))
-end
+# `env[k + 1]` is the time chosen for τₖ (env[1] is τ₀, when the spec is evaluated), and `signals`
+# are all the spec's signals, whose times a quantified τ ranges over. Julia's minimum and maximum
+# work on Convex.jl expressions too (through its min and max atoms) and leave a single value as
+# it is, so an atom at one time keeps its predicate's curvature.
+time(i::Instant, env) = env[i.var+1] + i.offset
+times(span::Span, env, signals) = times(signals, time(span.lo, env), time(span.hi, env))
 
-# `env[k]` is the time bound to anchor k; quantified times range over the sample times in a span.
-# Julia's minimum and maximum work on Convex.jl expressions too (through its min and max atoms),
-# and leave a single value as it is, so an atom at one time keeps its predicate's curvature.
-function robustness(n::Atom, env, grid)
+function robustness(n::Atom, env, signals)
     value(t) = n.holds.μ((s(t) for s in n.holds.signals)...)
-    minimum(value, times_in(n.when, env, grid))
+    minimum(value, times(n.when, env, n.holds.signals))
 end
-robustness(n::AllOf, env, grid) = minimum(c -> robustness(c, env, grid), n.children)
-robustness(n::AnyOf, env, grid) = maximum(c -> robustness(c, env, grid), n.children)
-robustness(n::EveryTime, env, grid) =
-    minimum(τ -> robustness(n.child, [env; τ], grid), times_in(n.window, env, grid))
-robustness(n::SomeTime, env, grid) =
-    maximum(τ -> robustness(n.child, [env; τ], grid), times_in(n.window, env, grid))
+robustness(n::AllOf, env, signals) = minimum(c -> robustness(c, env, signals), n.children)
+robustness(n::AnyOf, env, signals) = maximum(c -> robustness(c, env, signals), n.children)
+robustness(n::EveryTime, env, signals) =
+    minimum(τ -> robustness(n.child, [env; τ], signals), times(n.window, env, signals))
+robustness(n::SomeTime, env, signals) =
+    maximum(τ -> robustness(n.child, [env; τ], signals), times(n.window, env, signals))

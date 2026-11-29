@@ -3,3 +3,8 @@
 @test_throws ArgumentError x(4.5)
 @test_throws ArgumentError Signal([0, 0], [1, 2])
 @test_throws ArgumentError Signal(0:2, [1, 2])
+
+xs = Sampled(0:4, [0, 1, 3, 2, 0]; name = :x)   # discrete time: only the samples count
+@test robustness(Always(Between(0.5, 2.5), H(above1, xs))) == 0   # samples 1, 2 (not 0.5, 2.5)
+@test_throws ArgumentError xs(0.5)
+@test_throws ArgumentError Signal([0], [1])

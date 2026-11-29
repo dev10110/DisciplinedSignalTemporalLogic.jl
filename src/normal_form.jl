@@ -1,10 +1,13 @@
-"""A time `offset` after the variable τ of binder `anchor` (anchor 0: absolute time)."""
+"""
+The time τ_var + offset. τ₀ is the time the spec is evaluated at, and τₖ (k ≥ 1) the time chosen
+by the k-th enclosing `SomeTime` or `EveryTime`, so every time is relative to some variable.
+"""
 struct Instant
-    anchor::Int
+    var::Int
     offset::Real
 end
-Base.:+(i::Instant, d::Real) = Instant(i.anchor, i.offset + d)
-Base.:(==)(i::Instant, j::Instant) = i.anchor == j.anchor && i.offset == j.offset   # 1 == 1.0
+Base.:+(i::Instant, d::Real) = Instant(i.var, i.offset + d)
+Base.:(==)(i::Instant, j::Instant) = i.var == j.var && i.offset == j.offset   # 1 == 1.0
 
 """The times from `lo` to `hi`, both included."""
 struct Span
@@ -31,16 +34,16 @@ struct AnyOf <: Node
     children::Vector{Node}
 end
 
-"""There is a time τ in `window` at which `child` holds; `anchor` is τ's number (τ₁, τ₂, …)."""
+"""There is a time τ_var in `window` at which `child` holds."""
 struct SomeTime <: Node
-    anchor::Int
+    var::Int
     window::Span
     child::Node
 end
 
-"""For every time τ in `window`, `child` holds; `anchor` is τ's number (τ₁, τ₂, …)."""
+"""For every time τ_var in `window`, `child` holds."""
 struct EveryTime <: Node
-    anchor::Int
+    var::Int
     window::Span
     child::Node
 end
@@ -110,13 +113,13 @@ EveryTime ↔ SomeTime, and each predicate μ turned into −μ.
 negate(n::Atom) = Atom(Holds(Negated(n.holds.μ), n.holds.signals), n.when)
 negate(n::AllOf) = AnyOf(negate.(n.children))
 negate(n::AnyOf) = AllOf(negate.(n.children))
-negate(n::EveryTime) = SomeTime(n.anchor, n.window, negate(n.child))
-negate(n::SomeTime) = EveryTime(n.anchor, n.window, negate(n.child))
+negate(n::EveryTime) = SomeTime(n.var, n.window, negate(n.child))
+negate(n::SomeTime) = EveryTime(n.var, n.window, negate(n.child))
 
 # ── simplify: bottom-up, children first ──────────────────────────────────────────────────
 
 simplify(n::Atom) = n
-simplify(n::SomeTime) = SomeTime(n.anchor, n.window, simplify(n.child))
+simplify(n::SomeTime) = SomeTime(n.var, n.window, simplify(n.child))
 
 simplify(n::AllOf) = AllOf(simplify.(n.children))
 simplify(n::AnyOf) = AnyOf(simplify.(n.children))
@@ -128,12 +131,12 @@ simplify(n::AnyOf) = AnyOf(simplify.(n.children))
 function simplify(n::EveryTime)
     child = simplify(n.child)
     if child isa AllOf
-        return simplify(AllOf([EveryTime(n.anchor, n.window, c) for c in child.children]))
+        return simplify(AllOf([EveryTime(n.var, n.window, c) for c in child.children]))
     elseif child isa Atom
         lo, hi = child.when.lo, child.when.hi
-        lo = lo.anchor == n.anchor ? n.window.lo + lo.offset : lo
-        hi = hi.anchor == n.anchor ? n.window.hi + hi.offset : hi
+        lo = lo.var == n.var ? n.window.lo + lo.offset : lo
+        hi = hi.var == n.var ? n.window.hi + hi.offset : hi
         return Atom(child.holds, Span(lo, hi))
     end
-    EveryTime(n.anchor, n.window, child)
+    EveryTime(n.var, n.window, child)
 end
