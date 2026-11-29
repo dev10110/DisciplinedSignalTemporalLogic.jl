@@ -1,7 +1,7 @@
 module DisciplinedSTLLatexifyExt
 
 using DisciplinedSTL:
-    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between, pname, fmt
+    Formula, Holds, Not, And, Or, Implies, Always, Eventually, Until, Between, fmt
 import Latexify
 
 esc(s) = replace(string(s), "_" => "\\_")
@@ -9,7 +9,7 @@ win(I::Between) = "_{[$(fmt(I.a)),$(fmt(I.b))]}"
 op(φ) = φ isa Union{And,Or,Implies,Until} ? "\\left( $(tex(φ)) \\right)" : tex(φ)
 
 tex(φ::Holds) =
-    "\\mathrm{$(esc(pname(φ.μ)))}(" * join((esc(s.name) for s in φ.signals), ", ") * ")"
+    "\\mathrm{$(esc(nameof(φ.μ)))}(" * join((esc(s.name) for s in φ.signals), ", ") * ")"
 tex(φ::Not) = "\\neg " * op(φ.arg)
 tex(φ::And) = join(op.(φ.args), " \\wedge ")
 tex(φ::Or) = join(op.(φ.args), " \\vee ")

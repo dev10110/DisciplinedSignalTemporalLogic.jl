@@ -17,7 +17,6 @@ function Signal(times, values; name::Symbol = :x)
     )
     Signal(name, collect(Float64, times), V)
 end
-dim(s::Signal) = size(s.values, 1)
 
 function (s::Signal)(t::Real)
     first(s.times) <= t <= last(s.times) ||
@@ -27,8 +26,3 @@ function (s::Signal)(t::Real)
     λ == 0 ? s.values[:, k] :
     λ == 1 ? s.values[:, k+1] : (1 - λ) * s.values[:, k] + λ * s.values[:, k+1]
 end
-
-"""The signal with its values read out as numbers (after a solve, for Convex.jl values)."""
-numeric(s::Signal{<:AbstractMatrix{<:Real}}) = s
-numeric(s::Signal) =
-    Signal(s.name, s.times, reshape(Convex.evaluate(s.values), size(s.values)))

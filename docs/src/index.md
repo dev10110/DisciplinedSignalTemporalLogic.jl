@@ -7,12 +7,15 @@ Specs that are not disciplined are reported along with the subformula that break
 
 ## The disciplined fragment
 
-| Construct | Synthesis (maximise ρ) | Falsification (minimise ρ) |
-| --- | --- | --- |
-| Predicate μ(x) ≥ 0 | μ concave | μ convex (affine works for both) |
-| `∧`, `Always` | Convex | Decomposable |
-| `∨`, `Eventually` over a window | MixedInteger | Convex |
-| Any operator over `Between(t, t)` | a time shift | a time shift |
+Falsifying φ (minimising its robustness ρ) is synthesising ¬φ (maximising ρ(¬φ) = −ρ(φ)), so
+one set of rules covers both directions. When maximising robustness:
+
+| Construct | Tag |
+| --- | --- |
+| Predicate μ(x) ≥ 0 | Convex if μ is concave (or affine), else Nonconvex |
+| `∧`, `Always` (a min) | Convex over Convex parts; MixedInteger over a choice |
+| `∨`, `Eventually` over a window (a max) | Decomposable: one convex problem per branch or time |
+| Any operator over `Between(t, t)` | a time shift |
 
 ## Walkthrough
 
@@ -25,18 +28,22 @@ using DisciplinedSTL
 x = Signal(0:4, [0 1 3 2 0]; name = :x)
 above1(p) = p[1] - 1
 spec = Always(Between(0, 2), Holds(above1, x)) ∧ Eventually(Between(1, 3), Holds(above1, x))
-normal_form(spec)
-```
-
-`check` tags every node of the normal form for one direction and points at the first offender:
-
-```@example tour
-check(spec, Synthesis())
+normal_form(spec, Synthesis())
 ```
 
 ```@example tour
-check(spec, Falsification())
+normal_form(spec, Falsification())   # the normal form of ¬spec
 ```
+
+The normal form shows each node's tag, so you can see where convexity is lost while writing a
+spec. `compile` refuses a spec that is not Convex, naming the subformula
+responsible:
+
+```@repl tour
+compile(spec, Synthesis())
+```
+
+From code, `DisciplinedSTL.tag(spec, Synthesis())` returns the spec's tag.
 
 `evaluate` gives the numeric robustness at t = 0:
 

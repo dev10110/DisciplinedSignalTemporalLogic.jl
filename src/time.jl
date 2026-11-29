@@ -19,9 +19,14 @@ end
 
 shift(i::Instant, d::Real) = Instant(i.anchor, i.offset + d)
 window(now::Instant, I::Between) = Span(shift(now, I.a), shift(now, I.b))
-resolve(i::Instant, env) = (i.anchor == 0 ? 0.0 : env[i.anchor]) + i.offset
 
-"""Sorted check times of `[lo, hi]`: its endpoints plus every breakpoint of `T` strictly inside."""
-checktimes(lo, hi, T) = unique!(sort!([lo; filter(t -> lo < t < hi, T); hi]))
+"""
+Sorted check times of `span`: its endpoints plus every time of `grid` strictly between them.
+`env[k]` is the time bound to anchor k (anchor 0 is absolute time).
+"""
+function checktimes(span::Span, env, grid)
+    lo, hi = ((i.anchor == 0 ? 0.0 : env[i.anchor]) + i.offset for i in (span.lo, span.hi))
+    unique!(sort!([lo; filter(t -> lo < t < hi, grid); hi]))
+end
 
 fmt(x::Real) = isinteger(x) ? string(Int(x)) : string(x)

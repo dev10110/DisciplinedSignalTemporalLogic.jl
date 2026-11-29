@@ -37,11 +37,12 @@ end
 `φ ∧ ψ`, `φ ∨ ψ`, `¬φ`, `φ → ψ`: the logical connectives (typed `\\wedge`, `\\vee`, `\\neg`, `\\to`).
 Chains like `a ∧ b ∧ c` build one flat conjunction; for a list, use `reduce(∧, φs)`.
 """
-∧(φ::Formula, ψ::Formula) = And([parts(And, φ); parts(And, ψ)])
-∨(φ::Formula, ψ::Formula) = Or([parts(Or, φ); parts(Or, ψ)])
+∧(φ::Formula, ψ::Formula) = And([φ, ψ])
+∨(φ::Formula, ψ::Formula) = Or([φ, ψ])
+∧(φ::And, ψ::Formula) = And([φ.args; ψ])   # ∧ is left-associative: a ∧ b ∧ c is (a ∧ b) ∧ c
+∨(φ::Or, ψ::Formula) = Or([φ.args; ψ])
 ¬(φ::Formula) = Not(φ)
 →(φ::Formula, ψ::Formula) = Implies(φ, ψ)
-parts(T, φ) = φ isa T ? φ.args : [φ]
 
 """
 `Negated(μ)` is the predicate −μ. A negation pushed down onto `Holds(μ, …)` becomes
@@ -50,12 +51,8 @@ parts(T, φ) = φ isa T ? φ.args : [φ]
 struct Negated <: Function
     μ::Function
 end
+Negated(n::Negated) = n.μ   # −(−μ) is μ
 (n::Negated)(states...) = -n.μ(states...)
-negation(μ::Function) = Negated(μ)
-negation(n::Negated) = n.μ
 
-"""Predicate name: `nameof(μ)`, or `μ` for anonymous functions."""
-pname(μ) = startswith(string(nameof(μ)), '#') ? "μ" : string(nameof(μ))
-pname(n::Negated) = "¬" * pname(n.μ)
-subscript(k) = join(Char(0x2080 + d) for d in reverse(digits(k)))
-label(h::Holds) = pname(h.μ) * "(" * join((s.name for s in h.signals), ", ") * ")"
+Base.nameof(n::Negated) = Symbol("¬", nameof(n.μ))
+label(h::Holds) = "$(nameof(h.μ))(" * join((s.name for s in h.signals), ", ") * ")"

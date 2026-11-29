@@ -9,15 +9,15 @@ using AbstractTrees: PreOrderDFS, print_tree
 using Convex: evaluate
 
 export Between, Signal, Holds, Always, Eventually, Until, ∧, ∨, ¬, →
-export Synthesis, Falsification, normal_form, check, compile, evaluate
+export Synthesis, Falsification, normal_form, compile, evaluate
 
 include("time.jl")
 include("signals.jl")
 include("formulas.jl")
 include("normal_form.jl")
-include("check.jl")
-include("show.jl")
+include("tags.jl")
 include("compile.jl")
+include("show.jl")
 include("evaluate.jl")
 
 end

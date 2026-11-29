@@ -8,11 +8,15 @@ xv = Signal(0:4, X; name = :x)
     @test evaluate(spec) ≈ EXAMPLES[i][3] atol = 1e-6
 end
 
-e = try
-    compile(EXAMPLES[2][1], Synthesis())
-catch e
-    e
-end
-@test e isa NotDisciplinedError && e.report.offender.source === EXAMPLES[2][1]
+e = compile_error(EXAMPLES[2][1])
+@test e isa NotDisciplinedError && e.offender.source === EXAMPLES[2][1]
+@test startswith(
+    sprint(showerror, e),
+    "NotDisciplinedError: Eventually over [1, 3] is Decomposable for Synthesis.\n",
+)
+@test startswith(
+    sprint(showerror, compile_error(H(outside))),
+    "NotDisciplinedError: outside(x) is Nonconvex for Synthesis (its predicate is convex).",
+)
 @test_throws ArgumentError compile(Always(Between(0, 5), H(above1)), Synthesis())
 @test_throws ErrorException compile(H(above1), Falsification())

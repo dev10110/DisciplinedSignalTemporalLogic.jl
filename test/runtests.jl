@@ -1,7 +1,12 @@
 using Test, Convex, Clarabel, Latexify
 using DisciplinedSTL
 using DisciplinedSTL:
-    NotDisciplinedError, SomeTime, TagConvex, TagDecomposable, TagMixedInteger, TagNonconvex
+    NotDisciplinedError,
+    EveryTime,
+    TagConvex,
+    TagDecomposable,
+    TagMixedInteger,
+    TagNonconvex
 
 # The design doc's worked examples: one scalar signal, hand-checkable values.
 x = Signal(0:4, [0 1 3 2 0]; name = :x)   # x(0..4) = 0, 1, 3, 2, 0
@@ -19,7 +24,7 @@ examples(s = x) = [
         Eventually(Between(1, 3), H(above1, s)),
         "SomeTime τ₁ on [1, 3]\n└─ Atom above1(x) at τ₁",
         2,
-        M,
+        D,
         C,
     ),
     (
@@ -40,19 +45,19 @@ examples(s = x) = [
         ¬Always(Between(0, 4), H(above1, s)),
         "SomeTime τ₁ on [0, 4]\n└─ Atom ¬above1(x) at τ₁",
         1,
-        M,
+        D,
         C,
     ),
     (
         Until(Between(1, 3), H(nonneg, s), H(above2, s)),
         "SomeTime τ₁ on [1, 3]\n└─ AllOf\n   ├─ Atom above2(x) at τ₁\n   └─ Atom nonneg(x) on [0, τ₁]",
         0,
-        M,
+        D,
         M,
     ),
     (
         Always(Between(0, 1), H(above1, s)) ∧ Always(Between(1, 3), H(above1, s)),
-        "Atom above1(x) on [0, 3]",
+        "AllOf\n├─ Atom above1(x) on [0, 1]\n└─ Atom above1(x) on [1, 3]",
         -1,
         C,
         D,
@@ -61,7 +66,14 @@ examples(s = x) = [
     (Always(Between(0.5, 2.5), H(above1, s)), "Atom above1(x) on [0.5, 2.5]", -0.5, C, D),
 ]
 const EXAMPLES = examples()
-shown(n) = sprint(show, MIME"text/plain"(), n)
+shown(n) = join(DisciplinedSTL.treelines(n), '\n')   # the tree, without tags
+tag = DisciplinedSTL.tag
+compile_error(spec) =
+    try
+        compile(spec, Synthesis())
+    catch e
+        e
+    end
 
 @testset "DisciplinedSTL" begin
     for f in [
@@ -69,7 +81,7 @@ shown(n) = sprint(show, MIME"text/plain"(), n)
         "signals",
         "formulas",
         "normal_form",
-        "check",
+        "tags",
         "compile",
         "evaluate",
         "latexify",
