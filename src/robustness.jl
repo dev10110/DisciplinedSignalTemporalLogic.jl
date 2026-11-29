@@ -8,33 +8,50 @@ curvature. Each predicate is checked at the times its signals say decide it (see
 so for piecewise-linear signals concave robustness is exact in continuous time.
 """
 function robustness(spec::Formula; at::Real = 0)
-    root = replace(normal_form(spec), START => RelativeTime(START, at))
+    root = normal_form(spec)
     signals = unique(s for a in atoms(root) for s in a.holds.signals)
-    robustness(root, signals)
+    robustness(root, at, signals)
 end
 
-# Each AtSomeTime or AtAllTimes replaces its ref_time by each value it tries, within its child, so
-# every time robustness meets is relative to START: an absolute time, its offset. `signals` are
-# all the spec's signals, whose times a quantified time ranges over. Julia's minimum and maximum
-# work on Convex.jl expressions too (through its min and max atoms) and leave a single value as
-# it is, so an atom at one time keeps its predicate's curvature.
-function absolute(τ::RelativeTime)
-    τ.ref_time == START || error("time relative to $(τ.ref_time), which has no value yet")
-    τ.offset
-end
-times(i::Interval, signals) = times(signals, absolute(i.lo), absolute(i.hi))
+# `robustness(n, now, signals)`: the robustness of node `n`, whose windows and intervals start at
+# the time `now`. An AtSomeTime, AtAllTimes or Until node tries times for its child and evaluates
+# the child with now at each of them, as STL's semantics are defined. A quantified time ranges
+# over the times of the spec's `signals` in its window. Julia's minimum and maximum work on
+# Convex.jl expressions too (through its min and max atoms) and leave a single value as it is, so
+# an atom at one time keeps its predicate's curvature.
+times(w::Between, now::Real, signals) = times(signals, now + w.a, now + w.b)
 
-function robustness(n::Atom, signals)
+function robustness(n::Atom, now::Real, signals)
     μ_at(t) = n.holds.μ((s(t) for s in n.holds.signals)...)
-    minimum(μ_at, times(n.interval, n.holds.signals))
+    minimum(μ_at, times(n.interval, now, n.holds.signals))
 end
-robustness(n::AllOf, signals) = minimum(c -> robustness(c, signals), n.children)
-robustness(n::AnyOf, signals) = maximum(c -> robustness(c, signals), n.children)
-robustness(n::AtAllTimes, signals) = minimum(
-    t -> robustness(replace(n.child, n.ref_time => RelativeTime(START, t)), signals),
-    times(n.window, signals),
-)
-robustness(n::AtSomeTime, signals) = maximum(
-    t -> robustness(replace(n.child, n.ref_time => RelativeTime(START, t)), signals),
-    times(n.window, signals),
-)
+robustness(n::AllOf, now::Real, signals) =
+    minimum(c -> robustness(c, now, signals), n.children)
+robustness(n::AnyOf, now::Real, signals) =
+    maximum(c -> robustness(c, now, signals), n.children)
+robustness(n::AtAllTimes, now::Real, signals) =
+    minimum(τ -> robustness(n.child, τ, signals), times(n.window, now, signals))
+robustness(n::AtSomeTime, now::Real, signals) =
+    maximum(τ -> robustness(n.child, τ, signals), times(n.window, now, signals))
+
+# Until: the best switch time s, where ψ holds at s and φ at all times from the window's start to s.
+function robustness(n::UntilNode, now::Real, signals)
+    function at_switch(s)
+        ψ_at_s = robustness(n.rhs, s, signals)
+        before_s = Between(n.window.a, max(n.window.a, s - now))   # max: guard against rounding
+        φ_before_s = robustness(at_all_times(n.lhs, before_s), now, signals)
+        min(ψ_at_s, φ_before_s)
+    end
+    maximum(at_switch, times(n.window, now, signals))
+end
+
+# Release: at every switch time s, ψ holds at s or φ at some time from the window's start to s.
+function robustness(n::ReleaseNode, now::Real, signals)
+    function at_switch(s)
+        ψ_at_s = robustness(n.rhs, s, signals)
+        before_s = Between(n.window.a, max(n.window.a, s - now))
+        φ_before_s = robustness(AtSomeTime(n.lhs, before_s), now, signals)
+        max(ψ_at_s, φ_before_s)
+    end
+    minimum(at_switch, times(n.window, now, signals))
+end

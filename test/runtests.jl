@@ -41,7 +41,7 @@ examples(s = x) = [
     ),
     (
         Until(Between(1, 3), H(nonneg, s), H(above2, s)),
-        "AtSomeTime τ₁ on [1, 3]\n└─ AllOf\n   ├─ Atom above2(x) at τ₁\n   └─ Atom nonneg(x) on [0, τ₁]",
+        "AllOf\n├─ Atom nonneg(x) on [0, 1]\n└─ UntilNode τ₁ on [1, 3], τ₂ on [1, τ₁]\n   ├─ Atom nonneg(x) at τ₂\n   └─ Atom above2(x) at τ₁",
         0,
         NOTDCP,
     ),

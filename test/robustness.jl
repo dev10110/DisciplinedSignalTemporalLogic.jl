@@ -18,3 +18,5 @@ end
 @test vexity(robustness(examples(xv)[4][1])) == Convex.NotDcp()   # G F: neither
 @test_throws ArgumentError robustness(Always(Between(0, 5), H(above1)))
 @test robustness(Eventually(Between(0, 1), H(above1)); at = 1) == 2   # x on [1, 2] reaches 3
+until = Until(Between(1, 3), H(nonneg), H(above2))   # from t = 1: best switch 2, where x = 3
+@test robustness(until; at = 1) == 1 && robustness(¬until; at = 1) == -1   # Until and Release

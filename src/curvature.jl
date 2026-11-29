@@ -18,7 +18,7 @@ end
 const ConcaveOrAffine = Union{Convex.ConstVexity,Convex.AffineVexity,Convex.ConcaveVexity}
 const ConvexOrAffine = Union{Convex.ConstVexity,Convex.AffineVexity,Convex.ConvexVexity}
 function curvature(n::Atom)
-    n.interval.lo == n.interval.hi && return curvature(n.holds)   # at a point: the predicate's own
+    n.interval.a == n.interval.b && return curvature(n.holds)   # at a point: the predicate's own
     curvature(n.holds) isa ConcaveOrAffine || return Convex.NotDcp()
     Convex.ConcaveVexity()
 end
@@ -32,3 +32,6 @@ function curvature(n::Union{AnyOf,AtSomeTime})
     all(c -> curvature(c) isa ConvexOrAffine, children(n)) || return Convex.NotDcp()
     Convex.ConvexVexity()
 end
+
+# Until is a max over switch times of a min, and Release a min of a max: neither in general.
+curvature(::Union{UntilNode,ReleaseNode}) = Convex.NotDcp()

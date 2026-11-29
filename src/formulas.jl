@@ -8,6 +8,9 @@ struct Between
     end
 end
 
+"""`d + w`: the window `w` shifted later by `d`."""
+Base.:+(d::Real, w::Between) = Between(d + w.a, d + w.b)
+
 abstract type Formula end
 
 """`Holds(μ, signals...)`: μ(signals...) ≥ 0, for a plain Julia function μ."""
