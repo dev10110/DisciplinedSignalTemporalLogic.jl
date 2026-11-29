@@ -1,6 +1,7 @@
 """
-Signal Temporal Logic specs as plain Julia values, checked for discipline (convexity of robustness)
-for synthesis or falsification, and compiled to Convex.jl when disciplined.
+Signal Temporal Logic specs as plain Julia values, whose robustness is a Convex.jl expression:
+maximise it for synthesis, minimise it for falsification, with Convex.jl's DCP rules deciding
+whether the problem is convex.
 """
 module DisciplinedSTL
 
@@ -9,15 +10,14 @@ using AbstractTrees: PreOrderDFS, print_tree
 using Convex: evaluate
 
 export Between, Signal, Holds, Always, Eventually, Until, ∧, ∨, ¬, →
-export Synthesis, Falsification, normal_form, compile, evaluate
+export normal_form, robustness, evaluate
 
 include("time.jl")
 include("signals.jl")
 include("formulas.jl")
 include("normal_form.jl")
-include("tags.jl")
-include("compile.jl")
+include("curvature.jl")
+include("robustness.jl")
 include("show.jl")
-include("evaluate.jl")
 
 end

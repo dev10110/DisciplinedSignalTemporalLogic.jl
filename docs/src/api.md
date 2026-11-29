@@ -1,8 +1,8 @@
 # API
 
 Exported: `Holds`, `Always`, `Eventually`, `Until`, the connectives `∧ ∨ ¬ →`, `Between`, `Signal`,
-`Synthesis`, `Falsification`, `normal_form`, `compile` and `evaluate`. Everything else (`tag`, tag values,
-normal-form nodes) is qualified, e.g. `DisciplinedSTL.TagConvex`.
+`normal_form`, `robustness` and `evaluate`. Everything else (normal-form nodes, `curvature`) is
+qualified, e.g. `DisciplinedSTL.curvature`.
 
 ```@autodocs
 Modules = [DisciplinedSTL]

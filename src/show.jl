@@ -1,9 +1,15 @@
-# Printing of normal forms (one node per line, drawn by AbstractTrees, with each node's tag)
-# and of `NotDisciplinedError`.
+# Printing of normal forms: one node per line, drawn by AbstractTrees, with each node's curvature.
 
 AbstractTrees.children(n::Node) = children(n)
-AbstractTrees.printnode(io::IO, n::Atom) =
-    print(io, "Atom ", describe(n.holds), " ", n.when)
+AbstractTrees.printnode(io::IO, n::Atom) = print(
+    io,
+    "Atom ",
+    nameof(n.holds.μ),
+    "(",
+    join((s.name for s in n.holds.signals), ", "),
+    ") ",
+    n.when,
+)
 AbstractTrees.printnode(io::IO, n::Union{SomeTime,EveryTime}) =
     print(io, nameof(typeof(n)), " τ", subscript(n.anchor), " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
@@ -19,33 +25,14 @@ subscript(k) = join(Char(0x2080 + d) for d in reverse(digits(k)))
 treelines(n::Node) =
     split(chomp(sprint(io -> print_tree(io, n; maxdepth = typemax(Int)))), '\n')
 
-"""The tree of `root` with each node's tag in a column, and `← here` beside `offender`."""
-function print_tagged(io::IO, root::Node, offender = nothing)
+# A normal form prints as its tree with the curvature of each node's robustness in a column.
+function Base.show(io::IO, ::MIME"text/plain", root::Node)
     lines = treelines(root)
     width = maximum(textwidth, lines) + 3
-    row(l, n) =
-        rpad(l, width) * rpad(tagname(tag(n)), 15) * (n === offender ? "← here" : "")
-    join(io, (rstrip(row(l, n)) for (l, n) in zip(lines, PreOrderDFS(root))), '\n')
+    rows =
+        (rpad(l, width) * string(curvature(n)) for (l, n) in zip(lines, PreOrderDFS(root)))
+    join(io, rows, '\n')
 end
-Base.show(io::IO, ::MIME"text/plain", root::Node) = print_tagged(io, root)
-
-function Base.showerror(io::IO, e::NotDisciplinedError)
-    n = e.offender
-    curvature_note = n isa Atom ? " (its predicate is $(curvature(n.holds)))" : ""
-    direction = nameof(typeof(e.direction))
-    println(
-        io,
-        "NotDisciplinedError: $(describe(n.source)) is $(tagname(tag(n))) for $direction$curvature_note.",
-    )
-    print_tagged(io, e.root, n)
-end
-
-"""How a subformula is named in messages, e.g. "Eventually over [2, 6]"."""
-describe(φ::Holds) = "$(nameof(φ.μ))(" * join((s.name for s in φ.signals), ", ") * ")"
-describe(φ::Not) = "Not " * describe(φ.arg)
-describe(φ::Formula) =
-    string(nameof(typeof(φ))) *
-    (hasproperty(φ, :when) ? " over [$(fmt(φ.when.a)), $(fmt(φ.when.b))]" : "")
 
 # A negated predicate is named after the predicate it negates.
 Base.nameof(n::Negated) = Symbol("¬", nameof(n.μ))
