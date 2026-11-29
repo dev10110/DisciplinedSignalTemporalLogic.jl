@@ -1,10 +1,21 @@
 [deps]
+Clarabel = "61c947e1-3e6d-4ee4-985a-eec8c727bd6e"
+Convex = "f65535da-76fb-5f13-bab9-19810c17039a"
 DisciplinedSTL = "9f9c1ef7-4cd6-4dcf-a67f-63ed3588cba2"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
 Latexify = "23fbe1c1-3f47-55db-b15f-69d7ec21a316"
-
-[compat]
-Documenter = "1"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
 
 [sources]
 DisciplinedSTL = {path = ".."}
+
+[compat]
+Clarabel = "0.11"
+Convex = "0.16"
+Documenter = "1"
+HiGHS = "1"
+Latexify = "0.16"
+LinearAlgebra = "1"
+Plots = "1"

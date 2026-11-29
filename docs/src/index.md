@@ -6,6 +6,10 @@ that satisfy the spec, or minimise it to falsify the spec. As for any Convex.jl 
 curvature decides which is a convex problem, and `normal_form` shows where that curvature comes
 from.
 
+New to STL? The [Tutorial](tutorial.md) walks through a reach-and-avoid problem, convex and not,
+and [a two-robot patrol](patrol.md) shows a specification that would be hard to write as an
+optimal control problem by hand.
+
 ## Curvature of robustness
 
 Robustness is nested min and max of predicate values, so Convex.jl's DCP rules apply:
