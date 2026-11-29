@@ -8,7 +8,7 @@ curvature. Each predicate is checked at the times its signals say decide it (see
 so for piecewise-linear signals concave robustness is exact in continuous time.
 """
 function robustness(spec::Formula; at::Real = 0)
-    root = assign(normal_form(spec), START, at)
+    root = assign(normal_form(spec), START, RelativeTime(START, at))
     signals = unique(s for a in atoms(root) for s in a.holds.signals)
     robustness(root, signals)
 end
@@ -31,10 +31,10 @@ end
 robustness(n::AllOf, signals) = minimum(c -> robustness(c, signals), n.children)
 robustness(n::AnyOf, signals) = maximum(c -> robustness(c, signals), n.children)
 robustness(n::AtAllTimes, signals) = minimum(
-    t -> robustness(assign(n.child, n.ref_time, t), signals),
+    t -> robustness(assign(n.child, n.ref_time, RelativeTime(START, t)), signals),
     times(n.window, signals),
 )
 robustness(n::AtSomeTime, signals) = maximum(
-    t -> robustness(assign(n.child, n.ref_time, t), signals),
+    t -> robustness(assign(n.child, n.ref_time, RelativeTime(START, t)), signals),
     times(n.window, signals),
 )
