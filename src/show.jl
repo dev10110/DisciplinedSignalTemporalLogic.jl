@@ -11,18 +11,19 @@ AbstractTrees.printnode(io::IO, n::Atom) = print(
     n.interval,
 )
 AbstractTrees.printnode(io::IO, n::Union{AtSomeTime,AtAllTimes}) =
-    print(io, nameof(typeof(n)), " ", n.time, " ", n.window)
+    print(io, nameof(typeof(n)), " ", n.ref_time, " ", n.window)
 AbstractTrees.printnode(io::IO, n::Node) = print(io, nameof(typeof(n)))
 
 # Reference times print as τ₁, τ₂, … by depth, numbered once per tree (see `treelines`).
-function Base.show(io::IO, v::ReferenceTime)
-    k = get(io, :numbers, IdDict())[v]
+function Base.show(io::IO, r::ReferenceTime)
+    k = get(get(io, :numbers, Dict()), r, nothing)
+    k === nothing && return print(io, r.name)   # outside a tree: its unique name
     print(io, "τ", join(Char(0x2080 + d) for d in reverse(digits(k))))
 end
-function Base.show(io::IO, t::RelativeTime)
-    t.reference === START && return print(io, t.offset)   # τ₀ + offset is printed as the offset
-    print(io, t.reference)
-    t.offset == 0 || print(io, " + ", t.offset)
+function Base.show(io::IO, τ::RelativeTime)
+    τ.ref_time == START && return print(io, τ.offset)   # τ₀ + offset is printed as the offset
+    print(io, τ.ref_time)
+    τ.offset == 0 || print(io, " + ", τ.offset)
 end
 function Base.show(io::IO, s::Interval)
     s.lo == s.hi && return print(io, "at ", s.lo)
@@ -36,10 +37,10 @@ function treelines(n::Node)
 end
 
 """Each reference time's number: its depth, so sibling subtrees reuse τ₁, τ₂, … as loops reuse `i`."""
-function numbers(n::Node, depth = 0, found = IdDict{ReferenceTime,Int}())
+function numbers(n::Node, depth = 0, found = Dict{ReferenceTime,Int}())
     if n isa Union{AtSomeTime,AtAllTimes}
         depth += 1
-        found[n.time] = depth
+        found[n.ref_time] = depth
     end
     foreach(c -> numbers(c, depth, found), children(n))
     found

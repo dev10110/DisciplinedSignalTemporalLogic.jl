@@ -175,7 +175,7 @@ Version 1 builds the whole front end, robustness as a Convex.jl expression (so b
 
 ### Data structures
 
-Times in the normal form are a reference time plus an offset (a `RelativeTime`). A `ReferenceTime` is a unique object: `START` is τ₀, the time the spec is evaluated at, and each `Always`, `Eventually` or `Until` over a window creates a fresh one for the time it quantifies over, stored as the `time` of its `AtSomeTime` or `AtAllTimes` node. Times under it are relative to that object, so in G\[0,2\] F\[0,1\] μ the inner window is \[τ₁, τ₁ + 1\] with τ₁ the outer node's time, written before τ₁ has a value. Because reference times are objects, compared by identity, no numbering is needed: sibling subtrees have different ones, and a pass that moves a subtree has nothing to renumber. Numbers (τ₁, τ₂, … by depth) are only assigned when printing.
+Times in the normal form are a reference time plus an offset (a `RelativeTime`). A `ReferenceTime` has a unique name (from `gensym`): `START` is τ₀, the time the spec is evaluated at, and each `Always`, `Eventually` or `Until` over a window creates a fresh one for the time it quantifies over, stored as the `ref_time` of its `AtSomeTime` or `AtAllTimes` node; that node's `window` is written in terms of times outside it, like a loop's range. Times under it are relative to its `ref_time`, so in G\[0,2\] F\[0,1\] μ the inner window is \[τ₁, τ₁ + 1\] with τ₁ the outer node's time, written before τ₁ has a value. Because reference times have unique names, no numbering is needed: sibling subtrees have different ones, and a pass that moves a subtree has nothing to renumber. Numbers (τ₁, τ₂, … by depth) are only assigned when printing.
 
 ```julia
 # signals.jl
@@ -211,14 +211,15 @@ struct Until <: Formula; when::Between; lhs::Formula; rhs::Formula; end
 struct Negated <: Function; μ::Function; end              # the predicate −μ; Negated(Negated(μ)) is μ
 
 # normal_form.jl
-mutable struct ReferenceTime end     # a time others are measured from; unique, compared by identity
-const START = ReferenceTime()       # τ₀: when the spec is evaluated
+struct ReferenceTime; name::Symbol; end   # a time others are measured from
+ReferenceTime() = ReferenceTime(gensym(:τ))   # a fresh, unique one
+const START = ReferenceTime(:τ₀)    # τ₀: when the spec is evaluated
 struct RelativeTime
-    reference::ReferenceTime
+    ref_time::ReferenceTime
     offset::Real
 end
-RelativeTime(reference::ReferenceTime) = RelativeTime(reference, 0)
-Base.:+(t::RelativeTime, d::Real) = RelativeTime(t.reference, t.offset + d)
+RelativeTime(ref_time::ReferenceTime) = RelativeTime(ref_time, 0)
+Base.:+(t::RelativeTime, d::Real) = RelativeTime(t.ref_time, t.offset + d)
 Base.:(==)(t::RelativeTime, u::RelativeTime)   # by value, so 1 == 1.0
 struct Interval; lo::RelativeTime; hi::RelativeTime; end
 
@@ -226,8 +227,9 @@ abstract type Node end
 struct Atom <: Node; holds::Holds; interval::Interval; end        # under a negation, holds.μ is Negated
 struct AllOf <: Node; children::Vector{Node}; end
 struct AnyOf <: Node; children::Vector{Node}; end
-struct AtSomeTime <: Node; time::ReferenceTime; window::Interval; child::Node; end    # there is a time in window
-struct AtAllTimes <: Node; time::ReferenceTime; window::Interval; child::Node; end   # for every time in window
+struct AtSomeTime <: Node; child::Node; window::Interval; ref_time::ReferenceTime; end    # child at some ref_time in window
+struct AtAllTimes <: Node; child::Node; window::Interval; ref_time::ReferenceTime; end   # child at every ref_time in window
+assign(x, ref_time, t)     # x with t assigned to ref_time: times relative to it become absolute
 
 # curvature.jl
 curvature(h::Holds)    # Convex.jl's vexity of μ: ConstVexity(), AffineVexity(), ConcaveVexity(), ConvexVexity() or NotDcp()
@@ -235,15 +237,14 @@ curvature(n::Node)     # the vexity of the node's robustness, by DCP rules for m
 
 # robustness.jl
 robustness(spec; at = 0)   # Convex.jl expression, or a number on recorded data; τ₀ = at
-const Bindings = Base.ImmutableDict{ReferenceTime,Real}   # values chosen so far for the reference times in scope
-value(t::RelativeTime, τs::Bindings)    # the number t stands for: τs[t.reference] + t.offset
+absolute(t::RelativeTime)  # the offset of a time relative to START; an error for any other
 ```
 
 Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, `Signal`, `normal_form` and `robustness`; everything else, including `curvature`, is used qualified.
 
 ### Normalisation rules
 
-`normal_form(spec)` computes `simplify(build(spec, RelativeTime(START)))`. `build(φ, now)` translates φ evaluated at the time `now`; τ and σ below are fresh reference times, and "at τ" means at `RelativeTime(τ)`.
+`normal_form(spec)` computes `simplify(build(spec, RelativeTime(START)))`. `build(φ, now::RelativeTime)` translates φ evaluated at the time `now`; τ and σ below are fresh reference times, and "at τ" means at `RelativeTime(τ)`.
 
 | Input | Output of `build` |
 | --- | --- |
@@ -253,16 +254,16 @@ Exports: `Holds`, `Always`, `Eventually`, `Until`, `∧ ∨ ¬ →`, `Between`, 
 | `φ ∨ ψ` | `AnyOf` of the parts |
 | `φ → ψ` | `AnyOf(negate(build(φ)), build(ψ))` |
 | `Always(I, φ)` or `Eventually(I, φ)` with a = b | build(φ) at `now + a`: no node |
-| `Always(I, φ)` | `AtAllTimes(Interval(now + a, now + b), build(φ) at τ)` |
-| `Eventually(I, φ)` | `AtSomeTime(Interval(now + a, now + b), build(φ) at τ)` |
-| `Until(I, φ, ψ)` | `AtSomeTime(Interval(now + a, now + b), AllOf(build(ψ) at τ, AtAllTimes(Interval(now, τ), build(φ) at σ)))`; when a = b the `AtSomeTime` is dropped and the switch time is `now + a` instead of τ |
+| `Always(I, φ)` | `AtAllTimes(build(φ) at τ, Interval(now + a, now + b), τ)` |
+| `Eventually(I, φ)` | `AtSomeTime(build(φ) at τ, Interval(now + a, now + b), τ)` |
+| `Until(I, φ, ψ)` | `AtSomeTime(AllOf(build(ψ) at τ, AtAllTimes(build(φ) at σ, Interval(now, τ), σ)), Interval(now + a, now + b), τ)`; when a = b the `AtSomeTime` is dropped and the switch time is `now + a` instead of τ |
 
-`negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `AtAllTimes` ↔ `AtSomeTime` (keeping window and time), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `AtAllTimes(W, AnyOf(¬ψ at τ, AtSomeTime(Interval(now, τ), ¬φ at σ)))`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
+`negate` works on the built tree before simplification, by De Morgan: `AllOf` ↔ `AnyOf`, `AtAllTimes` ↔ `AtSomeTime` (keeping window and ref_time), and each atom's μ becomes `Negated(μ)`. So ¬(φ U ψ) becomes `AtAllTimes(AnyOf(¬ψ at τ, AtSomeTime(¬φ at σ, Interval(now, τ), σ)), W, τ)`. Negating after simplification would be wrong, because a folded atom over a window means "at every time".
 
 `simplify` then applies these rules bottom-up, in one pass:
 
-1. **Distribute:** `AtAllTimes(W, AllOf(cs))` becomes `AllOf(AtAllTimes(W, c) for c in cs)`.
-2. **Fold:** `AtAllTimes(W, Atom(h, Interval(lo, hi)))` introducing τ_d becomes `Atom(h, Interval(lo′, hi′))`. An endpoint relative to τ_d is replaced by the matching end of W plus its offset (lo′ = `W.lo + lo.offset`, hi′ = `W.hi + hi.offset`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
+1. **Distribute:** `AtAllTimes(AllOf(cs), W, τ)` becomes `AllOf(AtAllTimes(c, W, τ) for c in cs)`.
+2. **Fold:** `AtAllTimes(Atom(h, Interval(lo, hi)), W, τ_d)` becomes `Atom(h, Interval(lo′, hi′))`. An endpoint relative to τ_d is replaced by the matching end of W plus its offset (lo′ = `W.lo + lo.offset`, hi′ = `W.hi + hi.offset`); any other endpoint is unchanged. This is exact because spans are never empty (0 ≤ a ≤ b), so their union over the window is one interval.
 
 Distribute and fold are what make concave robustness exact: every atom of a concave tree ends up with an explicit span, so the times checked include every sample time inside it. Flattening nested `AllOf`s or `AnyOf`s and merging overlapping atoms with the same predicate would change neither robustness nor curvature, so the normal form keeps the nesting as written, and merging is deferred (see Deferred features).
 
@@ -290,7 +291,7 @@ These are Convex.jl's own values and match what it reports for `robustness(spec)
 
 **`robustness(spec; at = 0)`**
 
-Robustness is computed on the normal form, with `Bindings` holding the current value of each reference time in scope (τ₀ = `at`, then one per enclosing binder, as nested loops would), so `value(t, τs)` is the number a `RelativeTime` stands for, and with Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
+Robustness is computed on the normal form by substitution, as STL's semantics are defined: `START` is first assigned `at`, and each `AtSomeTime` or `AtAllTimes` assigns each value it tries for its `ref_time` within its child (`assign`), so every time the walk meets is absolute. It uses Julia's `minimum` and `maximum`, which work on Convex.jl expressions through its `min` and `max` atoms and keep a single value as it is (so an atom at one time keeps its predicate's curvature):
 
 | Node | Robustness |
 | --- | --- |
